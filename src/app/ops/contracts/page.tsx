@@ -1,3 +1,6 @@
+import { Prisma } from "@prisma/client";
+import { ColumnFilterChips, ColumnHeader, ColumnHeaderInline } from "@/components/crm/ColumnMenu";
+import { crmList, readTable, withTable, type TableState } from "@/lib/crm/table-query";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { FileText, MagnifyingGlass } from "@phosphor-icons/react/dist/ssr";
@@ -38,6 +41,20 @@ function bucketFor(due: Date, today: number): Bucket {
   return "later";
 }
 
+const contractColLabels = (t: (fa: string) => string) => ({
+  name: t("قرارداد"),
+  category: t("نوع قرارداد"),
+  provider: t("شرکت"),
+  customer: t("مشتری"),
+  step: t("مرحله"),
+  status: t("وضعیت"),
+  start: t("شروع"),
+  end: t("پایان"),
+  due: t("مهلت لغو"),
+  number: "Vertragsnummer",
+  owner: t("مسئول"),
+});
+
 const STATE_FILTER: Record<string, { label: string; states: number[] }> = {
   active: { label: "فعال", states: [0, 1] },
   ended: { label: "پایان‌یافته", states: [2] },
@@ -46,13 +63,16 @@ const STATE_FILTER: Record<string, { label: string; states: number[] }> = {
 export default async function OpsContractsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string; q?: string; owner?: string; category?: string; step?: string; state?: string; page?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { t } = await getOpsI18n();
   const session = await auth();
   if (!canAccessPipeline(session?.user?.role)) redirect("/ops");
 
-  const sp = await searchParams;
+  const raw = await searchParams;
+  const one = (k: string) => (typeof raw[k] === "string" ? (raw[k] as string) : undefined);
+  const sp = { view: one("view"), q: one("q"), owner: one("owner"), category: one("category"), step: one("step"), state: one("state"), page: one("page") };
+  const table = readTable("contracts", raw);
   const view = sp.view === "all" || sp.view === "site" ? sp.view : "deadlines";
   const page = Math.max(1, Number(sp.page) || 1);
   const owner = sp.owner?.toLowerCase() || null;
@@ -69,6 +89,7 @@ export default async function OpsContractsPage({
     const params = new URLSearchParams();
     const merged = { view, q: sp.q ?? null, owner, category, step: sp.step ?? null, state: sp.state ?? null, ...patch };
     for (const [k, v] of Object.entries(merged)) if (v && !(k === "view" && v === "deadlines")) params.set(k, v);
+    if (!("view" in patch)) withTable(table, params);
     const qs = params.toString();
     return `/ops/contracts${qs ? `?${qs}` : ""}`;
   };
@@ -118,14 +139,26 @@ export default async function OpsContractsPage({
         </form>
       )}
 
-      {view === "deadlines" && <Deadlines owner={owner} category={category} page={page} href={href} />}
-      {view === "all" && <AllContracts q={sp.q?.trim() ?? ""} owner={owner} category={category} step={sp.step ?? null} state={sp.state ?? null} page={page} href={href} />}
+      {view === "deadlines" && <Deadlines owner={owner} category={category} page={page} href={href} table={table} />}
+      {view === "all" && <AllContracts q={sp.q?.trim() ?? ""} owner={owner} category={category} step={sp.step ?? null} state={sp.state ?? null} page={page} href={href} table={table} />}
       {view === "site" && <SiteContracts />}
     </div>
   );
 }
 
-async function Deadlines({ owner, category, page, href }: { owner: string | null; category: string | null; page: number; href: (p: Record<string, string | null>) => string }) {
+async function Deadlines({
+  owner,
+  category,
+  page,
+  href,
+  table,
+}: {
+  owner: string | null;
+  category: string | null;
+  page: number;
+  href: (p: Record<string, string | null>) => string;
+  table: TableState;
+}) {
   const { t, intl } = await getOpsI18n();
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -137,8 +170,8 @@ async function Deadlines({ owner, category, page, href }: { owner: string | null
     ...(owner ? { ownerId: owner } : {}),
     ...(category ? { data: { path: ["_new_category_value"], equals: category } } : {}),
   };
-  const [rows, total, overdue, week, month] = await Promise.all([
-    prisma.crmRecord.findMany({ where, select: { crmId: true, data: true, dueAt: true }, orderBy: { dueAt: "asc" }, skip: (page - 1) * PAGE, take: PAGE }) as Promise<Row[]>,
+  const [{ rows: listedRows, total: shownTotal }, total, overdue, week, month] = await Promise.all([
+    crmList(table, { where, order: Prisma.sql`r."dueAt" ASC NULLS LAST` }, page, PAGE),
     prisma.crmRecord.count({ where }),
     prisma.crmRecord.count({ where: { ...where, dueAt: { gte: new Date(today - 30 * DAY), lt: new Date(today) } } }),
     prisma.crmRecord.count({ where: { ...where, dueAt: { gte: new Date(today), lt: new Date(today + 8 * DAY) } } }),
@@ -153,10 +186,12 @@ async function Deadlines({ owner, category, page, href }: { owner: string | null
       </div>
     );
 
-  // A bucket header row before the first contract of each bucket (rows are sorted by deadline).
+  // A bucket header row before the first contract of each bucket (only while sorted by deadline).
+  const rows = listedRows as Row[];
+  const byDeadline = !table.sort;
   const listed = rows.map((r, i) => {
     const bucket = bucketFor(r.dueAt!, today);
-    return { r, bucket, header: i === 0 || bucketFor(rows[i - 1].dueAt!, today) !== bucket, days: Math.floor((r.dueAt!.getTime() - today) / DAY) };
+    return { r, bucket, header: byDeadline && (i === 0 || bucketFor(rows[i - 1].dueAt!, today) !== bucket), days: Math.floor((r.dueAt!.getTime() - today) / DAY) };
   });
   return (
     <>
@@ -169,16 +204,24 @@ async function Deadlines({ owner, category, page, href }: { owner: string | null
         ))}
       </div>
 
-      <div className="mt-5 overflow-x-auto rounded-xl border border-border bg-white">
+      <ColumnFilterChips labels={contractColLabels(t)} />
+      {table.filters.length > 0 && <p className="mt-3 text-xs text-secondary">{t("{n} قرارداد", { n: shownTotal.toLocaleString(intl) })}</p>}
+      <div className="mt-3 overflow-x-auto rounded-xl border border-border bg-white">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border text-xs text-secondary">
-              <th className="px-4 py-3 text-start font-medium">{t("مهلت لغو")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("قرارداد")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("مشتری")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("پایان")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("مرحله")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("مسئول")}</th>
+              <ColumnHeader table="contracts" col="due" kind="date" label={t("مهلت لغو")} />
+              <th className="px-4 py-3 text-start font-medium">
+                <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <ColumnHeaderInline table="contracts" col="name" label={t("قرارداد")} />
+                  <ColumnHeaderInline table="contracts" col="category" label={t("نوع قرارداد")} />
+                  <ColumnHeaderInline table="contracts" col="provider" label={t("شرکت")} />
+                </span>
+              </th>
+              <ColumnHeader table="contracts" col="customer" label={t("مشتری")} />
+              <ColumnHeader table="contracts" col="end" kind="date" label={t("پایان")} />
+              <ColumnHeader table="contracts" col="step" label={t("مرحله")} />
+              <ColumnHeader table="contracts" col="owner" label={t("مسئول")} />
             </tr>
           </thead>
           <tbody>
@@ -214,7 +257,8 @@ async function Deadlines({ owner, category, page, href }: { owner: string | null
           </tbody>
         </table>
       </div>
-      <Pager page={page} hasNext={page * PAGE < total} href={href} />
+      {!rows.length && <p className="mt-3 text-sm text-secondary">{t("قراردادی با این فیلترها نیست")}</p>}
+      <Pager page={page} hasNext={page * PAGE < shownTotal} href={href} />
     </>
   );
 }
@@ -227,6 +271,7 @@ async function AllContracts({
   state,
   page,
   href,
+  table,
 }: {
   q: string;
   owner: string | null;
@@ -235,20 +280,11 @@ async function AllContracts({
   state: string | null;
   page: number;
   href: (p: Record<string, string | null>) => string;
+  table: TableState;
 }) {
   const { t, intl } = await getOpsI18n();
-  const ids = q
-    ? (
-        await prisma.$queryRaw<{ crmId: string }[]>`
-          SELECT "crmId" FROM crm_records WHERE entity = 'opportunity' AND "deletedAt" IS NULL
-            AND data::text ILIKE ${`%${q.replace(/[%_\\]/g, "\\$&")}%`}
-          ORDER BY "crmModifiedAt" DESC NULLS LAST LIMIT 1000`
-      ).map((r) => r.crmId)
-    : null;
+  const search = q ? Prisma.sql`r.data::text ILIKE ${`%${q.replace(/[%_\\]/g, "\\$&")}%`}` : undefined;
   const where = {
-    entity: "opportunity",
-    deletedAt: null,
-    ...(ids ? { crmId: { in: ids } } : {}),
     ...(owner ? { ownerId: owner } : {}),
     ...(state && STATE_FILTER[state] ? { state: { in: STATE_FILTER[state].states } } : {}),
     ...(category || step
@@ -260,10 +296,9 @@ async function AllContracts({
         }
       : {}),
   };
-  const [rows, total] = await Promise.all([
-    prisma.crmRecord.findMany({ where, select: { crmId: true, data: true, dueAt: true }, orderBy: { crmModifiedAt: "desc" }, skip: (page - 1) * PAGE, take: PAGE }) as Promise<Row[]>,
-    prisma.crmRecord.count({ where }),
-  ]);
+  const filtered = !!(owner || category || step || state);
+  const { rows: listRows, total } = await crmList(table, { where: filtered ? where : undefined, sql: search }, page, PAGE);
+  const rows = listRows as Row[];
 
   if (!rows.length)
     return (
@@ -274,18 +309,30 @@ async function AllContracts({
 
   return (
     <>
-      <p className="mt-5 text-xs text-secondary">{t("{n} قرارداد", { n: total.toLocaleString(intl) })}{ids && ids.length >= 1000 ? t(" (۱٬۰۰۰ نتیجه اول جستجو)") : ""}</p>
+      <ColumnFilterChips labels={contractColLabels(t)} />
+      <p className="mt-3 text-xs text-secondary">{t("{n} قرارداد", { n: total.toLocaleString(intl) })}</p>
       <div className="mt-2 overflow-x-auto rounded-xl border border-border bg-white">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border text-xs text-secondary">
-              <th className="px-4 py-3 text-start font-medium">{t("قرارداد")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("مشتری")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("مرحله / وضعیت")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("شروع")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("مهلت لغو")}</th>
-              <th className="px-4 py-3 text-start font-medium">Vertragsnummer</th>
-              <th className="px-4 py-3 text-start font-medium">{t("مسئول")}</th>
+              <th className="px-4 py-3 text-start font-medium">
+                <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <ColumnHeaderInline table="contracts" col="name" label={t("قرارداد")} />
+                  <ColumnHeaderInline table="contracts" col="category" label={t("نوع قرارداد")} />
+                  <ColumnHeaderInline table="contracts" col="provider" label={t("شرکت")} />
+                </span>
+              </th>
+              <ColumnHeader table="contracts" col="customer" label={t("مشتری")} />
+              <th className="px-4 py-3 text-start font-medium">
+                <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <ColumnHeaderInline table="contracts" col="step" label={t("مرحله")} />
+                  <ColumnHeaderInline table="contracts" col="status" label={t("وضعیت")} />
+                </span>
+              </th>
+              <ColumnHeader table="contracts" col="start" kind="date" label={t("شروع")} />
+              <ColumnHeader table="contracts" col="due" kind="date" label={t("مهلت لغو")} />
+              <ColumnHeader table="contracts" col="number" label="Vertragsnummer" />
+              <ColumnHeader table="contracts" col="owner" label={t("مسئول")} />
             </tr>
           </thead>
           <tbody>

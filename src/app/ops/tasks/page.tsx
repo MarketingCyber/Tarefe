@@ -1,3 +1,6 @@
+import { Prisma } from "@prisma/client";
+import { ColumnFilterChips, ColumnHeader } from "@/components/crm/ColumnMenu";
+import { crmList, readTable, withTable, type TableState } from "@/lib/crm/table-query";
 import Link from "next/link";
 import { assignableUsers, writeMode } from "@/lib/dynamics/write";
 import { TaskPeople } from "@/components/crm/TaskPeople";
@@ -38,12 +41,14 @@ const DUE_TONE: Record<Due, BadgeTone> = { overdue: "danger", today: "warning", 
 export default async function TasksPage({
   searchParams,
 }: {
-  searchParams: Promise<{ source?: string; scope?: string; status?: string; owner?: string; type?: string; due?: string; page?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { t } = await getOpsI18n();
   const session = await auth();
   if (!session?.user?.id) redirect("/login?callbackUrl=/ops/tasks");
-  const sp = await searchParams;
+  const raw = await searchParams;
+  const one = (k: string) => (typeof raw[k] === "string" ? (raw[k] as string) : undefined);
+  const sp = { source: one("source"), scope: one("scope"), status: one("status"), owner: one("owner"), type: one("type"), due: one("due"), page: one("page") };
   const crmAllowed = canAccessPipeline(session.user.role);
   const source = crmAllowed && sp.source !== "site" ? "crm" : "site";
 
@@ -63,12 +68,12 @@ export default async function TasksPage({
         </div>
       )}
 
-      {source === "crm" ? <CrmTasks userId={session.user.id} sp={sp} /> : <SiteTasks userId={session.user.id} scope={sp.scope ?? "mine"} status={sp.status ?? "open"} />}
+      {source === "crm" ? <CrmTasks userId={session.user.id} sp={sp} table={readTable("tasks", raw)} /> : <SiteTasks userId={session.user.id} scope={sp.scope ?? "mine"} status={sp.status ?? "open"} />}
     </div>
   );
 }
 
-async function CrmTasks({ userId, sp }: { userId: string; sp: { owner?: string; type?: string; due?: string; page?: string } }) {
+async function CrmTasks({ userId, sp, table }: { userId: string; sp: { owner?: string; type?: string; due?: string; page?: string }; table: TableState }) {
   const { t, intl, tn } = await getOpsI18n();
   const [staff, users] = await Promise.all([prisma.user.findUnique({ where: { id: userId }, select: { email: true, crmUserId: true } }), crmUsers()]);
   const me = staff ? crmUserOf(staff, users) : null;
@@ -99,15 +104,9 @@ async function CrmTasks({ userId, sp }: { userId: string; sp: { owner?: string; 
     await Promise.all((Object.keys(DUE_LABEL) as Due[]).map(async (d) => [d, await prisma.crmRecord.count({ where: { ...base, dueAt: range[d] } })] as const)),
   ) as Record<Due, number>;
   const where = { ...base, ...(due ? { dueAt: range[due] } : {}) };
-  const rows = await prisma.crmRecord.findMany({
-    where,
-    select: { entity: true, crmId: true, data: true, dueAt: true },
-    orderBy: [{ dueAt: { sort: "asc", nulls: "last" } }],
-    skip: (page - 1) * PAGE,
-    take: PAGE + 1,
-  });
-  const hasNext = rows.length > PAGE;
-  const shown_ = rows.slice(0, PAGE);
+  const { rows, total: listed } = await crmList(table, { where, order: Prisma.sql`r."dueAt" ASC NULLS LAST, r."crmId"` }, page, PAGE);
+  const hasNext = page * PAGE < listed;
+  const shown_ = rows;
   const [people, shares] = await Promise.all([
     assignableUsers(),
     prisma.crmShare.findMany({ where: { crmId: { in: shown_.map((r) => r.crmId) } }, select: { crmId: true, crmUserId: true } }),
@@ -117,7 +116,7 @@ async function CrmTasks({ userId, sp }: { userId: string; sp: { owner?: string; 
 
   const href = (patch: Record<string, string | null>) => {
     const merged: Record<string, string | null> = { owner: sp.owner ?? null, type, due, ...patch };
-    const params = new URLSearchParams(Object.entries(merged).filter((e): e is [string, string] => !!e[1]));
+    const params = withTable(table, new URLSearchParams(Object.entries(merged).filter((e): e is [string, string] => !!e[1])));
     const qs = params.toString();
     return `/ops/tasks${qs ? `?${qs}` : ""}`;
   };
@@ -165,6 +164,9 @@ async function CrmTasks({ userId, sp }: { userId: string; sp: { owner?: string; 
           ))}
         </select>
         {due && <input type="hidden" name="due" value={due} />}
+        {table.params.map(([k, v], i) => (
+          <input key={`${k}-${i}`} type="hidden" name={k} value={v} />
+        ))}
         <button type="submit" className="press rounded-full bg-purple-600 px-4 py-2 text-xs font-semibold text-white hover:bg-purple-900">
           {t("اعمال")}
         </button>
@@ -177,6 +179,8 @@ async function CrmTasks({ userId, sp }: { userId: string; sp: { owner?: string; 
         ))}
       </div>
 
+      <ColumnFilterChips labels={{ due: t("موعد"), subject: t("کار"), about: t("درباره"), owner: t("مسئول") }} />
+      {table.filters.length > 0 && <p className="mt-3 text-xs text-secondary">{t("{n} کار", { n: listed.toLocaleString(intl) })}</p>}
       {rows.length === 0 ? (
         <div className="mt-6">
           <EmptyState icon={ListChecks} title={t("کار بازی اینجا نیست")} body={t("فیلتر مسئول یا موعد را عوض کنید.")} />
@@ -186,10 +190,10 @@ async function CrmTasks({ userId, sp }: { userId: string; sp: { owner?: string; 
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-xs text-secondary">
-                <th className="px-4 py-3 text-start font-medium">{t("موعد")}</th>
-                <th className="px-4 py-3 text-start font-medium">{t("کار")}</th>
-                <th className="px-4 py-3 text-start font-medium">{t("درباره")}</th>
-                <th className="px-4 py-3 text-start font-medium">{t("مسئول")}</th>
+                <ColumnHeader table="tasks" col="due" kind="date" label={t("موعد")} />
+                <ColumnHeader table="tasks" col="subject" label={t("کار")} />
+                <ColumnHeader table="tasks" col="about" label={t("درباره")} />
+                <ColumnHeader table="tasks" col="owner" label={t("مسئول")} />
               </tr>
             </thead>
             <tbody>

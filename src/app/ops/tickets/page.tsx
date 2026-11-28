@@ -1,3 +1,6 @@
+import { Prisma } from "@prisma/client";
+import { ColumnFilterChips, ColumnHeader } from "@/components/crm/ColumnMenu";
+import { crmList, readTable, withTable, type TableState } from "@/lib/crm/table-query";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
@@ -41,18 +44,29 @@ const PAGE = 100;
 const DAY = 86_400_000;
 type Ticket = { crmId: string; data: Record<string, unknown>; dueAt: Date | null; state: number | null };
 const STATE_FILTER: Record<string, { label: string; states: number[] }> = { open: { label: "باز", states: [0] }, closed: { label: "بسته", states: [1, 2] } };
+const ticketColLabels = (t: (fa: string) => string) => ({
+  title: t("تیکت"),
+  customer: t("مشتری"),
+  contract: t("قرارداد"),
+  status: t("وضعیت"),
+  owner: t("مسئول"),
+  created: t("ایجاد"),
+});
+
 const CRM_STATE_TONE: BadgeTone[] = ["warning", "success", "neutral"];
 
 export default async function OpsTicketsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ source?: string; q?: string; state?: string; category?: string; owner?: string; page?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { t } = await getOpsI18n();
   const session = await auth();
   if (!canAccessPipeline(session?.user?.role)) redirect("/ops");
-  const sp = await searchParams;
-  const source = sp.source === "site" ? "site" : "crm";
+  const raw = await searchParams;
+  const one = (k: string) => (typeof raw[k] === "string" ? (raw[k] as string) : undefined);
+  const sp = { q: one("q"), state: one("state"), category: one("category"), owner: one("owner"), page: one("page") };
+  const source = one("source") === "site" ? "site" : "crm";
 
   return (
     <div className="container-page py-8">
@@ -66,12 +80,12 @@ export default async function OpsTicketsPage({
           {t("تیکت‌های سایت و اپ")}
         </FilterChip>
       </div>
-      {source === "crm" ? <CrmTickets sp={sp} /> : <SiteTickets />}
+      {source === "crm" ? <CrmTickets sp={sp} table={readTable("tickets", raw)} /> : <SiteTickets />}
     </div>
   );
 }
 
-async function CrmTickets({ sp }: { sp: { q?: string; state?: string; category?: string; owner?: string; page?: string } }) {
+async function CrmTickets({ sp, table }: { sp: { q?: string; state?: string; category?: string; owner?: string; page?: string }; table: TableState }) {
   const { t, intl } = await getOpsI18n();
   const q = sp.q?.trim() ?? "";
   const owner = sp.owner?.toLowerCase() || null;
@@ -94,35 +108,25 @@ async function CrmTickets({ sp }: { sp: { q?: string; state?: string; category?:
     take: 200,
   })) as Ticket[];
 
-  const ids = q
-    ? (
-        await prisma.$queryRaw<{ crmId: string }[]>`
-          SELECT "crmId" FROM crm_records WHERE entity = 'incident' AND "deletedAt" IS NULL
-            AND data::text ILIKE ${`%${q.replace(/[%_\\]/g, "\\$&")}%`}
-          ORDER BY "crmModifiedAt" DESC NULLS LAST LIMIT 1000`
-      ).map((r) => r.crmId)
-    : null;
+  const search = q ? Prisma.sql`r.data::text ILIKE ${`%${q.replace(/[%_\\]/g, "\\$&")}%`}` : undefined;
   const where = {
-    entity: "incident",
-    deletedAt: null,
-    ...(ids ? { crmId: { in: ids } } : {}),
     ...(owner ? { ownerId: owner } : {}),
     ...(state ? { state: { in: STATE_FILTER[state].states } } : {}),
     ...(category ? { data: { path: ["_new_category_value"], equals: category } } : {}),
   };
-  const [rows, total, owners, categories] = await Promise.all([
-    prisma.crmRecord.findMany({ where, select, orderBy: { crmModifiedAt: "desc" }, skip: (page - 1) * PAGE, take: PAGE }) as Promise<Ticket[]>,
-    prisma.crmRecord.count({ where }),
+  const [{ rows: listRows, total }, owners, categories] = await Promise.all([
+    crmList(table, { where: owner || state || category ? where : undefined, sql: search }, page, PAGE),
     crmUsers(),
     prisma.crmRecord.findMany({ where: { entity: "new_category", deletedAt: null }, select: { crmId: true, data: true } }),
   ]);
+  const rows = listRows as Ticket[];
   const categoryOptions = categories
     .map((c) => ({ id: c.crmId.toLowerCase(), name: shown(c.data as Record<string, unknown>, "new_name") ?? "—" }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
   const href = (patch: Record<string, string | null>) => {
     const merged: Record<string, string | null> = { q: q || null, state, category, owner, ...patch };
-    const params = new URLSearchParams(Object.entries(merged).filter((e): e is [string, string] => !!e[1]));
+    const params = withTable(table, new URLSearchParams(Object.entries(merged).filter((e): e is [string, string] => !!e[1])));
     const qs = params.toString();
     return `/ops/tickets${qs ? `?${qs}` : ""}`;
   };
@@ -146,6 +150,9 @@ async function CrmTickets({ sp }: { sp: { q?: string; state?: string; category?:
             <MagnifyingGlass size={16} className="shrink-0 text-secondary" aria-hidden />
             <input name="q" defaultValue={q} placeholder={t("عنوان، شماره تیکت، مشتری، متن…")} aria-label={t("جستجوی تیکت")} className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-secondary" />
           </div>
+          {table.params.map(([k, v], i) => (
+            <input key={`${k}-${i}`} type="hidden" name={k} value={v} />
+          ))}
           <Select name="state" value={state} label={t("وضعیت")} options={Object.entries(STATE_FILTER).map(([id, s]) => ({ id, name: t(s.label) }))} />
           <Select name="category" value={category} label={t("نوع قرارداد")} options={categoryOptions} />
           <Select name="owner" value={owner} label={t("مسئول")} options={owners.map((o) => ({ id: o.id, name: o.disabled ? `${o.name} (${t("غیرفعال")})` : o.name }))} />
@@ -158,15 +165,17 @@ async function CrmTickets({ sp }: { sp: { q?: string; state?: string; category?:
             </Link>
           )}
         </form>
+        <ColumnFilterChips labels={ticketColLabels(t)} />
         <p className="mt-3 text-xs text-secondary">
-          {t("{n} تیکت", { n: total.toLocaleString(intl) })}{ids && ids.length >= 1000 ? t(" (۱٬۰۰۰ نتیجه اول جستجو)") : ""} — {t("به ترتیب آخرین تغییر")}
+          {t("{n} تیکت", { n: total.toLocaleString(intl) })}
+          {!table.sort && <> — {t("به ترتیب آخرین تغییر")}</>}
         </p>
         {rows.length === 0 ? (
           <div className="mt-4">
             <EmptyState icon={Headset} title={q ? t("تیکتی با «{q}» پیدا نشد", { q }) : t("تیکتی با این فیلترها نیست")} body={t("فیلترها را تغییر دهید یا عبارت دیگری جستجو کنید.")} />
           </div>
         ) : (
-          <TicketTable rows={rows} today={today} />
+          <TicketTable rows={rows} today={today} columns />
         )}
         {(page > 1 || page * PAGE < total) && (
           <div className="mt-4 flex items-center gap-3 text-sm">
@@ -188,20 +197,33 @@ async function CrmTickets({ sp }: { sp: { q?: string; state?: string; category?:
   );
 }
 
-async function TicketTable({ rows, today, showFollowUp }: { rows: Ticket[]; today: number; showFollowUp?: boolean }) {
+async function TicketTable({ rows, today, showFollowUp, columns }: { rows: Ticket[]; today: number; showFollowUp?: boolean; columns?: boolean }) {
   const { t, tn, intl } = await getOpsI18n();
   return (
     <div className="mt-3 overflow-x-auto rounded-xl border border-border bg-white">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-border text-xs text-secondary">
-            <th className="px-4 py-3 text-start font-medium">{t("تیکت")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("مشتری")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("قرارداد")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("وضعیت")}</th>
-            {showFollowUp && <th className="px-4 py-3 text-start font-medium">{t("پیگیری مجدد")}</th>}
-            <th className="px-4 py-3 text-start font-medium">{t("مسئول")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("ایجاد")}</th>
+            {columns ? (
+              <>
+                <ColumnHeader table="tickets" col="title" label={t("تیکت")} />
+                <ColumnHeader table="tickets" col="customer" label={t("مشتری")} />
+                <ColumnHeader table="tickets" col="contract" label={t("قرارداد")} />
+                <ColumnHeader table="tickets" col="status" label={t("وضعیت")} />
+                <ColumnHeader table="tickets" col="owner" label={t("مسئول")} />
+                <ColumnHeader table="tickets" col="created" kind="date" label={t("ایجاد")} />
+              </>
+            ) : (
+              <>
+                <th className="px-4 py-3 text-start font-medium">{t("تیکت")}</th>
+                <th className="px-4 py-3 text-start font-medium">{t("مشتری")}</th>
+                <th className="px-4 py-3 text-start font-medium">{t("قرارداد")}</th>
+                <th className="px-4 py-3 text-start font-medium">{t("وضعیت")}</th>
+                {showFollowUp && <th className="px-4 py-3 text-start font-medium">{t("پیگیری مجدد")}</th>}
+                <th className="px-4 py-3 text-start font-medium">{t("مسئول")}</th>
+                <th className="px-4 py-3 text-start font-medium">{t("ایجاد")}</th>
+              </>
+            )}
           </tr>
         </thead>
         <tbody>

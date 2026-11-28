@@ -1,3 +1,6 @@
+import { Prisma } from "@prisma/client";
+import { ColumnFilterChips, ColumnHeader } from "@/components/crm/ColumnMenu";
+import { crmList, readTable, withTable, type TableState } from "@/lib/crm/table-query";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
@@ -65,13 +68,15 @@ async function markContacted(formData: FormData) {
 export default async function OpsLeadsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ source?: string; period?: string; q?: string; result?: string; channel?: string; owner?: string; page?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { t } = await getOpsI18n();
   const session = await auth();
   if (!canAccessPipeline(session?.user?.role)) redirect("/ops");
-  const sp = await searchParams;
-  const source = sp.source === "site" ? "site" : "crm";
+  const raw = await searchParams;
+  const one = (k: string) => (typeof raw[k] === "string" ? (raw[k] as string) : undefined);
+  const sp = { period: one("period"), q: one("q"), result: one("result"), channel: one("channel"), owner: one("owner"), page: one("page") };
+  const source = one("source") === "site" ? "site" : "crm";
   // Funnel, conversion numbers and traffic sources: marketing and admins only (owner 2026-11-18).
   const marketing = canAccessMarketing(session?.user?.role);
 
@@ -99,10 +104,20 @@ export default async function OpsLeadsPage({
           </Link>
         )}
       </div>
-      {source === "crm" ? <CrmLeads sp={sp} marketing={marketing} /> : <SiteLeads marketing={marketing} />}
+      {source === "crm" ? <CrmLeads sp={sp} marketing={marketing} table={readTable("leads", raw)} /> : <SiteLeads marketing={marketing} />}
     </div>
   );
 }
+
+const leadColLabels = (t: (fa: string) => string) => ({
+  name: t("نام"),
+  topic: t("موضوع"),
+  phone: t("تماس"),
+  source: t("منبع"),
+  result: t("نتیجه"),
+  owner: t("مسئول"),
+  created: t("ایجاد"),
+});
 
 type FunnelRow = { channel: string | null; total: bigint; open: bigint; converted: bigint; closed: bigint };
 /** ISO timestamp `days` days before now (Dynamics createdon values compare as ISO strings). */
@@ -111,7 +126,15 @@ function daysAgo(days: number) {
 }
 
 
-async function CrmLeads({ sp, marketing }: { sp: { period?: string; q?: string; result?: string; channel?: string; owner?: string; page?: string }; marketing: boolean }) {
+async function CrmLeads({
+  sp,
+  marketing,
+  table,
+}: {
+  sp: { period?: string; q?: string; result?: string; channel?: string; owner?: string; page?: string };
+  marketing: boolean;
+  table: TableState;
+}) {
   const { t, intl } = await getOpsI18n();
   const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100).toLocaleString(intl)}${intl === intl ? t("٪") : "%"}` : "—");
   const period = PERIODS.includes(Number(sp.period)) ? Number(sp.period) : 90;
@@ -138,33 +161,22 @@ async function CrmLeads({ sp, marketing }: { sp: { period?: string; q?: string; 
   const totals = { total: sum("total"), open: sum("open"), converted: sum("converted"), closed: sum("closed") };
   const reasonTotal = reasons.reduce((a, r) => a + Number(r.n), 0);
 
-  const ids = q
-    ? (
-        await prisma.$queryRaw<{ crmId: string }[]>`
-          SELECT "crmId" FROM crm_records WHERE entity = 'lead' AND "deletedAt" IS NULL
-            AND data::text ILIKE ${`%${q.replace(/[%_\\]/g, "\\$&")}%`}
-          ORDER BY "crmModifiedAt" DESC NULLS LAST LIMIT 1000`
-      ).map((r) => r.crmId)
-    : null;
+  const search = q ? Prisma.sql`r.data::text ILIKE ${`%${q.replace(/[%_\\]/g, "\\$&")}%`}` : undefined;
   const where = {
-    entity: "lead",
-    deletedAt: null,
-    ...(ids ? { crmId: { in: ids } } : {}),
     ...(owner ? { ownerId: owner } : {}),
     ...(result ? { state: RESULT[result].state } : {}),
     ...(channel ? { data: { path: ["leadsourcecode@OData.Community.Display.V1.FormattedValue"], equals: channel } } : {}),
   };
-  const [open, rows, total, owners] = await Promise.all([
+  const [open, { rows, total }, owners] = await Promise.all([
     prisma.crmRecord.findMany({ where: { entity: "lead", deletedAt: null, state: 0 }, select: { crmId: true, data: true }, orderBy: { crmModifiedAt: "desc" }, take: 100 }),
-    prisma.crmRecord.findMany({ where, select: { crmId: true, data: true }, orderBy: { crmModifiedAt: "desc" }, skip: (page - 1) * PAGE, take: PAGE }),
-    prisma.crmRecord.count({ where }),
+    crmList(table, { where: owner || result || channel ? where : undefined, sql: search }, page, PAGE),
     crmUsers(),
   ]);
   const channels = [...new Set(funnel.map((r) => r.channel).filter((c): c is string => !!c))];
 
   const href = (patch: Record<string, string | null>) => {
     const merged: Record<string, string | null> = { period: period === 90 ? null : String(period), q: q || null, result, channel, owner, ...patch };
-    const params = new URLSearchParams(Object.entries(merged).filter((e): e is [string, string] => !!e[1]));
+    const params = withTable(table, new URLSearchParams(Object.entries(merged).filter((e): e is [string, string] => !!e[1])));
     const qs = params.toString();
     return `/ops/leads${qs ? `?${qs}` : ""}`;
   };
@@ -267,6 +279,9 @@ async function CrmLeads({ sp, marketing }: { sp: { period?: string; q?: string; 
             <MagnifyingGlass size={16} className="shrink-0 text-secondary" aria-hidden />
             <input name="q" defaultValue={q} placeholder={t("نام، شماره، ایمیل، موضوع…")} aria-label={t("جستجوی سرنخ")} className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-secondary" />
           </div>
+          {table.params.map(([k, v], i) => (
+            <input key={`${k}-${i}`} type="hidden" name={k} value={v} />
+          ))}
           <Select name="result" value={result} label={t("نتیجه")} options={Object.entries(RESULT).map(([id, r]) => ({ id, name: t(r.label) }))} />
           <Select name="channel" value={channel} label={t("منبع")} options={channels.map((c) => ({ id: c, name: c }))} />
           <Select name="owner" value={owner} label={t("مسئول")} options={owners.map((o) => ({ id: o.id, name: o.disabled ? `${o.name} (${t("غیرفعال")})` : o.name }))} />
@@ -279,15 +294,17 @@ async function CrmLeads({ sp, marketing }: { sp: { period?: string; q?: string; 
             </Link>
           )}
         </form>
+        <ColumnFilterChips labels={leadColLabels(t)} />
         <p className="mt-3 text-xs text-secondary">
-          {t("{n} سرنخ", { n: total.toLocaleString(intl) })}{ids && ids.length >= 1000 ? t(" (۱٬۰۰۰ نتیجه اول جستجو)") : ""} — {t("به ترتیب آخرین تغییر")}
+          {t("{n} سرنخ", { n: total.toLocaleString(intl) })}
+          {!table.sort && <> — {t("به ترتیب آخرین تغییر")}</>}
         </p>
         {rows.length === 0 ? (
           <div className="mt-4">
             <EmptyState icon={Funnel} title={q ? t("سرنخی با «{q}» پیدا نشد", { q }) : t("سرنخی با این فیلترها نیست")} body={t("فیلترها را تغییر دهید یا عبارت دیگری جستجو کنید.")} />
           </div>
         ) : (
-          <LeadTable rows={rows} />
+          <LeadTable rows={rows} columns />
         )}
         {(page > 1 || page * PAGE < total) && (
           <div className="mt-4 flex items-center gap-3 text-sm">
@@ -322,20 +339,34 @@ async function Tile({ label, value, note, tone }: { label: string; value: number
   );
 }
 
-async function LeadTable({ rows }: { rows: { crmId: string; data: unknown }[] }) {
+async function LeadTable({ rows, columns }: { rows: { crmId: string; data: unknown }[]; columns?: boolean }) {
   const { t, tn, intl } = await getOpsI18n();
   return (
     <div className="mt-3 overflow-x-auto rounded-xl border border-border bg-white">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-border text-xs text-secondary">
-            <th className="px-4 py-3 text-start font-medium">{t("نام")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("موضوع")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("تماس")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("منبع")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("نتیجه")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("مسئول")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("ایجاد")}</th>
+            {columns ? (
+              <>
+                <ColumnHeader table="leads" col="name" label={t("نام")} />
+                <ColumnHeader table="leads" col="topic" label={t("موضوع")} />
+                <ColumnHeader table="leads" col="phone" label={t("تماس")} />
+                <ColumnHeader table="leads" col="source" label={t("منبع")} />
+                <ColumnHeader table="leads" col="result" label={t("نتیجه")} />
+                <ColumnHeader table="leads" col="owner" label={t("مسئول")} />
+                <ColumnHeader table="leads" col="created" kind="date" label={t("ایجاد")} />
+              </>
+            ) : (
+              <>
+                <th className="px-4 py-3 text-start font-medium">{t("نام")}</th>
+                <th className="px-4 py-3 text-start font-medium">{t("موضوع")}</th>
+                <th className="px-4 py-3 text-start font-medium">{t("تماس")}</th>
+                <th className="px-4 py-3 text-start font-medium">{t("منبع")}</th>
+                <th className="px-4 py-3 text-start font-medium">{t("نتیجه")}</th>
+                <th className="px-4 py-3 text-start font-medium">{t("مسئول")}</th>
+                <th className="px-4 py-3 text-start font-medium">{t("ایجاد")}</th>
+              </>
+            )}
           </tr>
         </thead>
         <tbody>

@@ -8,6 +8,9 @@ import { Badge } from "@/components/shared/Badge";
 import { canAccessPipeline } from "@/lib/permissions";
 import { emailKey, personKeys, phoneKey } from "@/lib/dynamics/identity";
 import { shown } from "@/components/crm/customer/OldCrmParts";
+import { ColumnFilterChips, ColumnHeader, ColumnHeaderInline } from "@/components/crm/ColumnMenu";
+import { crmList, readTable, withTable } from "@/lib/crm/table-query";
+import { Prisma } from "@prisma/client";
 
 import { getOpsI18n } from "@/lib/ops-i18n/server";
 /**
@@ -21,29 +24,28 @@ export const dynamic = "force-dynamic";
 const PAGE = 50;
 type ContactRow = { crmId: string; data: Record<string, unknown> };
 
-export default async function OpsCustomersPage({ searchParams }: { searchParams: Promise<{ q?: string; page?: string }> }) {
+export default async function OpsCustomersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { t, intl } = await getOpsI18n();
   const session = await auth();
   if (!canAccessPipeline(session?.user?.role)) redirect("/ops");
 
-  const { q: rawQ, page: rawPage } = await searchParams;
+  const sp = await searchParams;
+  const rawQ = typeof sp.q === "string" ? sp.q : undefined;
+  const rawPage = typeof sp.page === "string" ? sp.page : undefined;
   const q = rawQ?.trim() ?? "";
+  const table = readTable("customers", sp);
   const page = Math.max(1, Number(rawPage) || 1);
   const keys = [emailKey(q), phoneKey(q)].filter((k): k is string => !!k);
 
-  // Old-CRM contacts: by identity key (exact e-mail / phone in any notation) or by text anywhere in the record.
-  const where = q
-    ? prisma.$queryRaw<ContactRow[]>`
-        SELECT "crmId", data FROM crm_records
-        WHERE entity = 'contact' AND "deletedAt" IS NULL
-          AND (refs && ${keys}::text[] OR data::text ILIKE ${`%${q.replace(/[%_\\]/g, "\\$&")}%`})
-        ORDER BY "crmModifiedAt" DESC NULLS LAST LIMIT ${PAGE + 1} OFFSET ${(page - 1) * PAGE}`
-    : prisma.$queryRaw<ContactRow[]>`
-        SELECT "crmId", data FROM crm_records WHERE entity = 'contact' AND "deletedAt" IS NULL
-        ORDER BY "crmModifiedAt" DESC NULLS LAST LIMIT ${PAGE + 1} OFFSET ${(page - 1) * PAGE}`;
-  const [found, totalContacts] = await Promise.all([where, prisma.crmRecord.count({ where: { entity: "contact", deletedAt: null } })]);
-  const contacts = found.slice(0, PAGE);
-  const hasNext = found.length > PAGE;
+  // Old-CRM contacts: by identity key (exact e-mail / phone in any notation) or by text anywhere in the record, plus
+  // the column menus' filters and sort.
+  const search = q ? Prisma.sql`(r.refs && ${keys}::text[] OR r.data::text ILIKE ${`%${q.replace(/[%_\\]/g, "\\$&")}%`})` : undefined;
+  const [{ rows: found, total: matching }, totalContacts] = await Promise.all([
+    crmList(table, { sql: search }, page, PAGE),
+    prisma.crmRecord.count({ where: { entity: "contact", deletedAt: null } }),
+  ]);
+  const contacts: ContactRow[] = found;
+  const hasNext = page * PAGE < matching;
   const ids = contacts.map((c) => c.crmId.toLowerCase());
 
   // Per contact on this page: contracts and tickets in the old CRM, and whether a tarefe.de account matches.
@@ -74,7 +76,8 @@ export default async function OpsCustomersPage({ searchParams }: { searchParams:
   const siteOnly = users.filter((u) => !(userKeys.get(u.id) ?? []).some((k) => linkedKeys.has(k))).slice(0, PAGE);
   const contactHasAccount = (c: ContactRow) => personKeys(c.data).some((k) => allUserKeys.includes(k));
 
-  const pageHref = (p: number) => `/ops/customers?${new URLSearchParams({ ...(q ? { q } : {}), ...(p > 1 ? { page: String(p) } : {}) })}`;
+  const pageHref = (p: number) => `/ops/customers?${withTable(table, new URLSearchParams({ ...(q ? { q } : {}), ...(p > 1 ? { page: String(p) } : {}) }))}`;
+  const colLabels = { name: t("نام"), no: t("شماره مشتری"), email: t("ایمیل"), phone: t("تلفن"), city: t("شهر"), owner: t("مسئول") };
 
   return (
     <div className="container-page py-8">
@@ -92,10 +95,16 @@ export default async function OpsCustomersPage({ searchParams }: { searchParams:
           aria-label={t("جستجوی مشتری")}
           className="min-w-0 flex-1 bg-transparent text-sm text-purple-900 outline-none placeholder:text-secondary"
         />
+        {table.params.map(([k, v], i) => (
+          <input key={`${k}-${i}`} type="hidden" name={k} value={v} />
+        ))}
         <button type="submit" className="press rounded-full bg-purple-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-purple-900">
           {t("جستجو")}
         </button>
       </form>
+
+      <ColumnFilterChips labels={colLabels} />
+      {(q || table.filters.length > 0) && <p className="mt-3 text-xs text-secondary">{t("{n} مشتری", { n: matching.toLocaleString(intl) })}</p>}
 
       {contacts.length === 0 && siteOnly.length === 0 ? (
         <div className="mt-8">
@@ -108,13 +117,18 @@ export default async function OpsCustomersPage({ searchParams }: { searchParams:
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-border text-xs text-secondary">
-                    <th className="px-4 py-3 text-start font-medium">{t("نام")}</th>
-                    <th className="px-4 py-3 text-start font-medium">{t("شماره مشتری")}</th>
-                    <th className="px-4 py-3 text-start font-medium">{t("اطلاعات تماس")}</th>
-                    <th className="px-4 py-3 text-start font-medium">{t("شهر")}</th>
+                    <ColumnHeader table="customers" col="name" label={colLabels.name} />
+                    <ColumnHeader table="customers" col="no" label={colLabels.no} />
+                    <th className="px-4 py-3 text-start font-medium">
+                      <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <ColumnHeaderInline table="customers" col="email" label={colLabels.email} />
+                        <ColumnHeaderInline table="customers" col="phone" label={colLabels.phone} />
+                      </span>
+                    </th>
+                    <ColumnHeader table="customers" col="city" label={colLabels.city} />
                     <th className="px-4 py-3 text-start font-medium">{t("قراردادها")}</th>
                     <th className="px-4 py-3 text-start font-medium">{t("تیکت‌ها")}</th>
-                    <th className="px-4 py-3 text-start font-medium">{t("مسئول")}</th>
+                    <ColumnHeader table="customers" col="owner" label={colLabels.owner} />
                     <th className="px-4 py-3 text-start font-medium">{t("حساب سایت / اپ")}</th>
                   </tr>
                 </thead>
