@@ -43,7 +43,7 @@ export default async function MyWorkPage() {
     // Overdue and open tasks assigned to me — the plan's "Overdue Tasks /
     // Follow-ups Today" slice of the account-manager dashboard (8.3).
     prisma.task.findMany({
-      where: { assigneeId: advisorId, status: "OPEN" },
+      where: { status: "OPEN", OR: [{ assigneeId: advisorId }, { shares: { some: { userId: advisorId } } }] },
       orderBy: [{ dueAt: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }],
       include: {
         assignee: { select: { name: true } },
@@ -85,7 +85,7 @@ export default async function MyWorkPage() {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <div>
-          <h2 className="mb-3 text-sm font-bold text-purple-900">{t("لیدهای سایت ({n})", { n: myLeads.length })}</h2>
+          <h2 className="mb-3 text-sm font-bold text-purple-900">{t("سرنخ‌های سایت ({n})", { n: myLeads.length })}</h2>
           {myLeads.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-border-strong bg-white py-10 text-center">
               <p className="text-sm text-secondary">{t("در حال حاضر چیزی به شما واگذار نشده.")}</p>

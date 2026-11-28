@@ -73,7 +73,7 @@ export const ROLE_FA: Record<string, string> = {
   CUSTOMER: "مشتری",
   ADVISOR: "مشاور",
   ADMIN: "ادمین",
-  LEAD_MANAGER: "مسئول لیدها",
+  LEAD_MANAGER: "مسئول سرنخ‌ها",
   CONTENT_EDITOR: "مدیر محتوا",
   ANALYST: "تحلیل‌گر",
   MARKETER: "مارکتینگ",

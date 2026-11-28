@@ -16,6 +16,7 @@ import { FilterChip, HISTORY_TYPES, HistoryItem, TicketCard, happenedAt, shown, 
 import { getOpsI18n } from "@/lib/ops-i18n/server";
 import { BackLink } from "@/components/crm/BackLink";
 import { RecordName } from "@/components/crm/RecordName";
+import { CrmFormSections } from "@/components/crm/CrmFormSections";
 /**
  * Contract 360 — one old-CRM contract (Dynamics opportunity) with its key facts and everything filed on it:
  * tickets, the merged history (e-mails, calls, tasks, appointments, notes), points and other records. Read-only
@@ -31,7 +32,6 @@ function daysUntil(date: Date) {
   return Math.ceil((date.getTime() - new Date().getTime()) / 86_400_000);
 }
 
-const euro = (v: unknown) => (typeof v === "number" && v !== 0 ? `${v.toLocaleString("de-DE", { minimumFractionDigits: 2 })} €` : null);
 
 export default async function ContractPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ history?: string }> }) {
   const { t, tn, intl } = await getOpsI18n();
@@ -60,52 +60,6 @@ export default async function ContractPage({ params, searchParams }: { params: P
   const historyShown = history && HISTORY_TYPES[history] ? historyAll.filter((r) => r.entity === history) : historyAll;
   const others = Object.entries(related).filter(([entity]) => !OWN_SECTION.has(entity));
 
-  // Facts grouped the way operators read a contract (staff feedback 2026-11-18: one long list was hard to scan); each
-  // fact only when filled, each group only when it has one. Everything else: the full form («فرم کامل در CRM قدیم»).
-  const groups: [string, [string, string | null][]][] = [
-    [
-      t("تاریخ‌ها"),
-      [
-        [t("شروع"), shownDate(d, "new_startdate", false, intl)],
-        [t("پایان"), shownDate(d, "new_dateend", false, intl)],
-        [t("مدت"), tn(shown(d, "new_modat"))],
-        [t("مهلت لغو"), shownDate(d, "new_datelaqve", false, intl)],
-        [t("لغو شد"), shownDate(d, "new_cancellation_date", false, intl)],
-      ],
-    ],
-    [
-      t("مالی"),
-      [
-        [t("مبلغ"), euro(d.new_mablaq) && [euro(d.new_mablaq), tn(shown(d, "new_mah"))].filter(Boolean).join(" / ")],
-        [t("پورسانت"), euro(d.new_commision_amount)],
-        [t("درآمد تعرفه"), euro(d.new_total_tarefe_income)],
-        [t("درآمد اپراتور"), euro(d.new_total_operator_income)],
-        [t("امتیاز قرارداد"), typeof d.new_opp_point === "number" && d.new_opp_point ? d.new_opp_point.toLocaleString(intl) : null],
-      ],
-    ],
-    [
-      t("شماره‌ها"),
-      [
-        ["Vertragsnummer", shown(d, "new_shomareh")],
-        ["Auftragsnummer", shown(d, "new_request_number")],
-        ["Referenznummer", shown(d, "new_refrenznummer")],
-        [t("کد قرارداد"), shown(d, "new_code")],
-        [t("پلاک"), shown(d, "new_pelak")],
-        ["HSN / TSN", [shown(d, "new_hsn_tsn"), shown(d, "new_tsn")].filter(Boolean).join(" / ") || null],
-        ["SF", shown(d, "new_sf_klasse")],
-        [t("مصرف سالیانه"), shown(d, "new_masraf")],
-        [t("شماره کنتور"), shown(d, "new_kontor")],
-      ],
-    ],
-    [
-      t("مسئول و ثبت"),
-      [
-        [t("مسئول"), shown(d, "ownerid")],
-        [t("ایجاد از طریق"), tn(shown(d, "new_created_from"))],
-        [t("ثبت"), shownDate(d, "createdon", false, intl)],
-      ],
-    ],
-  ];
   const writes = writeMode();
   const customerName = shown(d, "customerid");
 
@@ -114,7 +68,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
       {/* Back returns to wherever the user came from (customer, list, ticket…); without history: the customer, else the list. */}
       <BackLink fallback={customerId ? `/ops/customers/${customerId}` : "/ops/contracts"} />
 
-      <header className="rounded-2xl border border-border bg-white p-6">
+      <header className="rounded-2xl border border-border bg-white p-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -166,37 +120,18 @@ export default async function ContractPage({ params, searchParams }: { params: P
       </header>
 
       {/* Two columns like the old CRM's form: the contract on one side, notes and activities on the other. */}
-      <div className="mt-6 grid items-start gap-6 @3xl:grid-cols-5">
-        <div className="space-y-6 @3xl:col-span-3">
-          <section className="rounded-2xl border border-border bg-white p-6">
-            <h2 className="text-sm font-bold text-purple-900">{t("جزئیات قرارداد")}</h2>
-            <div className="mt-4 grid gap-x-8 gap-y-5 sm:grid-cols-2">
-              {groups
-                .map(([title, rows]) => [title, rows.filter(([, v]) => v)] as const)
-                .filter(([, rows]) => rows.length)
-                .map(([title, rows]) => (
-                  <div key={title}>
-                    <h3 className="mb-1.5 text-xs font-semibold text-secondary">{title}</h3>
-                    <dl className="divide-y divide-border text-sm">
-                      {rows.map(([label, value]) => (
-                        <div key={label} className="flex justify-between gap-4 py-1.5">
-                          <dt className="shrink-0 text-secondary">{label}</dt>
-                          <dd className="min-w-0 text-end font-medium text-body [overflow-wrap:anywhere]">{value}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </div>
-                ))}
-            </div>
-          </section>
+      <div className="mt-4 grid items-start gap-4 @3xl:grid-cols-5">
+        <div className="space-y-4 @3xl:col-span-3">
+          {/* The old CRM's own form: same sections, order and labels (owner 2026-11-28). */}
+          <CrmFormSections entity="opportunity" data={d} skip={["name", "customerid", "new_step"]} />
 
-          <section className="rounded-2xl border border-border bg-white p-6">
+          <section className="rounded-2xl border border-border bg-white p-4">
             <h2 className="text-sm font-bold text-purple-900">{t("تیکت‌های این قرارداد ({n})", { n: tickets.length.toLocaleString(intl) })}</h2>
             <div className="mt-3 space-y-2">{tickets.length ? tickets.map((r) => <TicketCard key={r.crmId} r={r} />) : <Empty />}</div>
           </section>
 
           {points.length > 0 && (
-            <section className="rounded-2xl border border-border bg-white p-6">
+            <section className="rounded-2xl border border-border bg-white p-4">
               <h2 className="mb-3 text-sm font-bold text-purple-900">{t("امتیازها ({n})", { n: points.length.toLocaleString(intl) })}</h2>
               <ul className="space-y-1.5 text-sm">
                 {points.slice(0, 10).map((p) => (
@@ -211,7 +146,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
           )}
 
           {others.length > 0 && (
-            <section className="rounded-2xl border border-border bg-white p-6">
+            <section className="rounded-2xl border border-border bg-white p-4">
               <h2 className="mb-3 text-sm font-bold text-purple-900">{t("سایر سوابق")}</h2>
               <div className="space-y-4">
                 {others.map(([entity, rows]) => (
@@ -240,7 +175,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
           <CrmEditPanel entity="opportunity" id={contract.crmId} data={d} state={Number(d.statecode)} returnPath={self} folded />
         </div>
 
-        <section className="rounded-2xl border border-border bg-white p-6 @3xl:col-span-2">
+        <section className="rounded-2xl border border-border bg-white p-4 @3xl:col-span-2">
           <h2 className="text-sm font-bold text-purple-900">{t("یادداشت‌ها و فعالیت‌ها ({n})", { n: historyAll.length.toLocaleString(intl) })}</h2>
           {writes !== "off" && (
             <div className="mt-3">

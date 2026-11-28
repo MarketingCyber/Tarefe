@@ -77,7 +77,7 @@ export default async function OpsLeadsPage({
 
   return (
     <div className="container-page py-8">
-      <h1 className="text-2xl font-bold text-purple-900">{t("لیدها")}</h1>
+      <h1 className="text-2xl font-bold text-purple-900">{t("سرنخ‌ها")}</h1>
       <p className="mt-1 text-sm text-secondary">{t("سرنخ‌های CRM قدیم و فرم‌های مشاوره سایت — از کجا آمده‌اند و چند تا قرارداد شده‌اند.")}</p>
       <div className="mt-5 flex flex-wrap gap-1.5">
         <FilterChip href="/ops/leads" active={source === "crm"}>
@@ -95,7 +95,7 @@ export default async function OpsLeadsPage({
         </Link>
         {marketing && (
           <Link href="/ops/leads/reports" className="press rounded-full border border-border-strong px-3 py-1.5 text-xs font-semibold text-purple-900 hover:border-purple-600">
-            {t("گزارش لیدها")}
+            {t("گزارش سرنخ‌ها")}
           </Link>
         )}
       </div>
@@ -174,7 +174,7 @@ async function CrmLeads({ sp, marketing }: { sp: { period?: string; q?: string; 
       {marketing && (
       <section className="mt-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm font-bold text-purple-900">{t("قیف لیدها")}</h2>
+          <h2 className="text-sm font-bold text-purple-900">{t("قیف سرنخ‌ها")}</h2>
           <div className="flex gap-1.5">
             {PERIODS.map((p) => (
               <FilterChip key={p} href={href({ period: p === 90 ? null : String(p), page: null })} active={period === p}>
@@ -184,7 +184,7 @@ async function CrmLeads({ sp, marketing }: { sp: { period?: string; q?: string; 
           </div>
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Tile label={t("لید جدید")} value={totals.total} />
+          <Tile label={t("سرنخ جدید")} value={totals.total} />
           <Tile label={t("تبدیل به قرارداد")} value={totals.converted} note={pct(totals.converted, totals.total)} tone="text-success" />
           <Tile label={t("بسته شده")} value={totals.closed} note={pct(totals.closed, totals.total)} />
           <Tile label={t("هنوز باز")} value={totals.open} />
@@ -196,7 +196,7 @@ async function CrmLeads({ sp, marketing }: { sp: { period?: string; q?: string; 
               <thead>
                 <tr className="border-b border-border text-xs text-secondary">
                   <th className="px-4 py-3 text-start font-medium">{t("منبع")}</th>
-                  <th className="px-4 py-3 text-start font-medium">{t("لید")}</th>
+                  <th className="px-4 py-3 text-start font-medium">{t("سرنخ")}</th>
                   <th className="px-4 py-3 text-start font-medium">{t("قرارداد شد")}</th>
                   <th className="px-4 py-3 text-start font-medium">{t("نرخ تبدیل")}</th>
                   <th className="px-4 py-3 text-start font-medium">{t("بسته شد")}</th>
@@ -226,7 +226,7 @@ async function CrmLeads({ sp, marketing }: { sp: { period?: string; q?: string; 
             </table>
           </div>
           <div className="rounded-xl border border-border bg-white p-4">
-            <p className="text-xs font-bold text-purple-900">{t("دلیل بستن لیدها")}</p>
+            <p className="text-xs font-bold text-purple-900">{t("دلیل بستن سرنخ‌ها")}</p>
             {reasons.length === 0 ? (
               <p className="mt-2 text-sm text-secondary">{t("موردی نیست.")}</p>
             ) : (
@@ -251,21 +251,21 @@ async function CrmLeads({ sp, marketing }: { sp: { period?: string; q?: string; 
 
       <section className="mt-10">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-purple-900">{t("لیدهای باز ({n})", { n: open.length.toLocaleString(intl) })}</h2>
+          <h2 className="text-sm font-bold text-purple-900">{t("سرنخ‌های باز ({n})", { n: open.length.toLocaleString(intl) })}</h2>
           <Link href="/ops/leads/queue" className="text-xs font-semibold text-purple-600 hover:underline">
             {t("به ترتیب کار، با امتیاز و کار گروهی ←")}
           </Link>
         </div>
-        {open.length === 0 ? <p className="mt-3 rounded-xl border border-border bg-white p-4 text-sm text-secondary">{t("لید بازی نیست.")}</p> : <LeadTable rows={open} />}
+        {open.length === 0 ? <p className="mt-3 rounded-xl border border-border bg-white p-4 text-sm text-secondary">{t("سرنخ بازی نیست.")}</p> : <LeadTable rows={open} />}
       </section>
 
       <section className="mt-10">
-        <h2 className="text-sm font-bold text-purple-900">{t("همه لیدها")}</h2>
+        <h2 className="text-sm font-bold text-purple-900">{t("همه سرنخ‌ها")}</h2>
         <form className="mt-3 flex flex-wrap items-center gap-2 text-sm" role="search">
           {period !== 90 && <input type="hidden" name="period" value={period} />}
           <div className="flex min-w-64 flex-1 items-center gap-2 rounded-full border border-border-strong bg-white px-4 py-2 focus-within:border-purple-600">
             <MagnifyingGlass size={16} className="shrink-0 text-secondary" aria-hidden />
-            <input name="q" defaultValue={q} placeholder={t("نام، شماره، ایمیل، موضوع…")} aria-label={t("جستجوی لید")} className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-secondary" />
+            <input name="q" defaultValue={q} placeholder={t("نام، شماره، ایمیل، موضوع…")} aria-label={t("جستجوی سرنخ")} className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-secondary" />
           </div>
           <Select name="result" value={result} label={t("نتیجه")} options={Object.entries(RESULT).map(([id, r]) => ({ id, name: t(r.label) }))} />
           <Select name="channel" value={channel} label={t("منبع")} options={channels.map((c) => ({ id: c, name: c }))} />
@@ -280,11 +280,11 @@ async function CrmLeads({ sp, marketing }: { sp: { period?: string; q?: string; 
           )}
         </form>
         <p className="mt-3 text-xs text-secondary">
-          {t("{n} لید", { n: total.toLocaleString(intl) })}{ids && ids.length >= 1000 ? t(" (۱٬۰۰۰ نتیجه اول جستجو)") : ""} — {t("به ترتیب آخرین تغییر")}
+          {t("{n} سرنخ", { n: total.toLocaleString(intl) })}{ids && ids.length >= 1000 ? t(" (۱٬۰۰۰ نتیجه اول جستجو)") : ""} — {t("به ترتیب آخرین تغییر")}
         </p>
         {rows.length === 0 ? (
           <div className="mt-4">
-            <EmptyState icon={Funnel} title={q ? t("لیدی با «{q}» پیدا نشد", { q }) : t("لیدی با این فیلترها نیست")} body={t("فیلترها را تغییر دهید یا عبارت دیگری جستجو کنید.")} />
+            <EmptyState icon={Funnel} title={q ? t("سرنخی با «{q}» پیدا نشد", { q }) : t("سرنخی با این فیلترها نیست")} body={t("فیلترها را تغییر دهید یا عبارت دیگری جستجو کنید.")} />
           </div>
         ) : (
           <LeadTable rows={rows} />
@@ -408,7 +408,7 @@ async function SiteLeads({ marketing }: { marketing: boolean }) {
   if (leads.length === 0)
     return (
       <div className="mt-8">
-        <EmptyState icon={Funnel} title={t("هنوز لیدی ثبت نشده")} body={t("با ثبت فرم مشاوره در سایت اصلی، یک لید همین‌جا نمایش داده می‌شود.")} />
+        <EmptyState icon={Funnel} title={t("هنوز سرنخی ثبت نشده")} body={t("با ثبت فرم مشاوره در سایت اصلی، یک سرنخ همین‌جا نمایش داده می‌شود.")} />
       </div>
     );
 

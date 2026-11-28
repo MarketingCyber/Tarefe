@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { writeMode } from "@/lib/dynamics/write";
+import { assignableUsers, writeMode } from "@/lib/dynamics/write";
+import { TaskPeople } from "@/components/crm/TaskPeople";
 import { CloseActivityButton } from "@/components/crm/customer/CrmWriteForms";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -86,7 +87,14 @@ async function CrmTasks({ userId, sp }: { userId: string; sp: { owner?: string; 
     later: { gte: new Date(today + 8 * DAY) },
     none: { equals: null },
   };
-  const base = { entity: { in: type ? [type] : OPEN_ACTIVITIES }, deletedAt: null, state: 0, ...(owner ? { ownerId: owner } : {}) };
+  // "Mine" also covers activities colleagues shared with this owner (crm_shares, 2026-11-28).
+  const sharedWithOwner = owner ? (await prisma.crmShare.findMany({ where: { crmUserId: owner }, select: { crmId: true } })).map((s) => s.crmId) : [];
+  const base = {
+    entity: { in: type ? [type] : OPEN_ACTIVITIES },
+    deletedAt: null,
+    state: 0,
+    ...(owner ? { OR: [{ ownerId: owner }, ...(sharedWithOwner.length ? [{ crmId: { in: sharedWithOwner } }] : [])] } : {}),
+  };
   const counts = Object.fromEntries(
     await Promise.all((Object.keys(DUE_LABEL) as Due[]).map(async (d) => [d, await prisma.crmRecord.count({ where: { ...base, dueAt: range[d] } })] as const)),
   ) as Record<Due, number>;
@@ -99,6 +107,13 @@ async function CrmTasks({ userId, sp }: { userId: string; sp: { owner?: string; 
     take: PAGE + 1,
   });
   const hasNext = rows.length > PAGE;
+  const shown_ = rows.slice(0, PAGE);
+  const [people, shares] = await Promise.all([
+    assignableUsers(),
+    prisma.crmShare.findMany({ where: { crmId: { in: shown_.map((r) => r.crmId) } }, select: { crmId: true, crmUserId: true } }),
+  ]);
+  const nameOf = new Map(users.map((u) => [u.id, u.name]));
+  const sharedOf = (crmId: string) => shares.filter((s) => s.crmId === crmId).map((s) => ({ id: s.crmUserId, name: nameOf.get(s.crmUserId) ?? s.crmUserId }));
 
   const href = (patch: Record<string, string | null>) => {
     const merged: Record<string, string | null> = { owner: sp.owner ?? null, type, due, ...patch };
@@ -178,7 +193,7 @@ async function CrmTasks({ userId, sp }: { userId: string; sp: { owner?: string; 
               </tr>
             </thead>
             <tbody>
-              {rows.slice(0, PAGE).map((r) => {
+              {shown_.map((r) => {
                 const d = r.data as Record<string, unknown>;
                 const bucket = dueOf(r.dueAt);
                 const aboutHref = regardingHref(d);
@@ -207,7 +222,22 @@ async function CrmTasks({ userId, sp }: { userId: string; sp: { owner?: string; 
                         <span className="text-secondary">—</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-xs text-secondary">{shown(d, "ownerid") ?? "—"}</td>
+                    <td className="min-w-[13rem] px-4 py-3">
+                      {writes !== "off" ? (
+                        <TaskPeople
+                          kind="crm"
+                          entity={r.entity}
+                          id={r.crmId}
+                          owner={typeof d._ownerid_value === "string" ? { id: d._ownerid_value.toLowerCase(), name: shown(d, "ownerid") ?? "—" } : null}
+                          shared={sharedOf(r.crmId)}
+                          users={people}
+                          returnPath="/ops/tasks"
+                          dry={writes === "dry"}
+                        />
+                      ) : (
+                        <span className="text-xs text-secondary">{shown(d, "ownerid") ?? "—"}</span>
+                      )}
+                    </td>
                   </tr>
                 );
               })}
@@ -249,7 +279,7 @@ async function SiteTasks({ userId, scope, status }: { userId: string; scope: str
   const { t } = await getOpsI18n();
   const tasks = await prisma.task.findMany({
     where: {
-      ...(scope === "mine" ? { assigneeId: userId } : {}),
+      ...(scope === "mine" ? { OR: [{ assigneeId: userId }, { shares: { some: { userId } } }] } : {}),
       ...(status === "open" ? { status: "OPEN" } : status === "done" ? { status: "DONE" } : {}),
     },
     orderBy: [{ status: "asc" }, { dueAt: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }],

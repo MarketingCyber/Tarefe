@@ -92,7 +92,7 @@ export async function LeadAttributionPanel({ lead }: { lead: LeadAttributionFiel
   const { t } = await getOpsI18n();
   const { visit, first, last, visitIsFallback } = touches(lead);
   const rows: { label: string; hint: string; touch: Touch }[] = [
-    { label: t("این بازدید"), hint: visitIsFallback ? t("(برای این لید فقط آخرین منبع ثبت شده است)") : t("بازدیدی که فرم در آن ارسال شد"), touch: visit },
+    { label: t("این بازدید"), hint: visitIsFallback ? t("(برای این سرنخ فقط آخرین منبع ثبت شده است)") : t("بازدیدی که فرم در آن ارسال شد"), touch: visit },
     { label: t("اولین منبع"), hint: t("اولین باری که این مرورگر دیده شد"), touch: first },
     { label: t("آخرین منبع واقعی"), hint: t("ورود مستقیم بعدی آن را عوض نمی‌کند"), touch: last },
   ];
@@ -103,7 +103,7 @@ export async function LeadAttributionPanel({ lead }: { lead: LeadAttributionFiel
       <h2 className="text-sm font-bold text-purple-900">{t("منبع ترافیک (Source / Medium)")}</h2>
       {!any ? (
         <p className="mt-2 text-xs leading-relaxed text-secondary">
-          {t("منبعی برای این لید ثبت نشده است. معمولاً یعنی بازدیدکننده کوکی را نپذیرفته بود یا فرم قبل از فعال‌شدن ردیابی منبع ثبت شده است.")}
+          {t("منبعی برای این سرنخ ثبت نشده است. معمولاً یعنی بازدیدکننده کوکی را نپذیرفته بود یا فرم قبل از فعال‌شدن ردیابی منبع ثبت شده است.")}
         </p>
       ) : (
         <div className="mt-3 overflow-x-auto" dir="ltr">

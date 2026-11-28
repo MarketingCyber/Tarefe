@@ -82,7 +82,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: "پایپ‌لاین",
     items: [
       { href: "/ops/tasks", label: "تسک‌ها", icon: ListChecks },
-      { href: "/ops/leads", label: "لیدها", icon: Funnel },
+      { href: "/ops/leads", label: "سرنخ‌ها", icon: Funnel },
       { href: "/ops/leads/queue", label: "صف سرنخ‌ها", icon: Queue },
       { href: "/ops/calls", label: "لیست تماس امروز", icon: PhoneCall },
       { href: "/ops/customers", label: "مشتریان", icon: UsersThree },
@@ -110,7 +110,7 @@ const NAV_GROUPS: NavGroup[] = [
     id: "marketing",
     label: "مارکتینگ",
     items: [
-      { href: "/ops/leads/reports", label: "گزارش لیدها", icon: ChartLineUp, visible: canAccessMarketing },
+      { href: "/ops/leads/reports", label: "گزارش سرنخ‌ها", icon: ChartLineUp, visible: canAccessMarketing },
       { href: "/ops/analytics", label: "آنالیتیکس", icon: ChartBar, visible: canAccessAnalytics },
     ],
   },

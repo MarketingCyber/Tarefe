@@ -170,7 +170,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
                             action={setAccessActive}
                             id={member.id}
                             hiddenFields={{ userId: member.id, active: "false" }}
-                            message={t("دسترسی {name} گرفته شود؟ او دیگر نمی‌تواند وارد شود، اما تاریخچه‌اش (لیدها، فعالیت‌ها) حذف نمی‌شود.", { name: member.name })}
+                            message={t("دسترسی {name} گرفته شود؟ او دیگر نمی‌تواند وارد شود، اما تاریخچه‌اش (سرنخ‌ها، فعالیت‌ها) حذف نمی‌شود.", { name: member.name })}
                             className="press text-xs font-medium text-danger hover:underline"
                           >
                             {t("گرفتن دسترسی")}

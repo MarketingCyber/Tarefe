@@ -3,6 +3,8 @@ import { CheckCircle, Circle } from "@phosphor-icons/react/dist/ssr";
 import { toggleTaskStatus } from "@/lib/task-actions";
 import { PRIORITY_FA } from "@/lib/status-labels";
 import { getOpsI18n } from "@/lib/ops-i18n/server";
+import { prisma } from "@/lib/db";
+import { TaskPeople } from "@/components/crm/TaskPeople";
 
 export interface TaskEntry {
   id: string;
@@ -11,6 +13,7 @@ export interface TaskEntry {
   priority: "LOW" | "NORMAL" | "HIGH" | "URGENT";
   status: "OPEN" | "DONE";
   assignee: { name: string } | null;
+  assigneeId?: string | null;
   /** The lead/contract/ticket/customer this task is about, when there is one — see /ops/tasks for how it's derived. */
   link?: { href: string; label: string } | null;
 }
@@ -35,6 +38,12 @@ function isOverdue(task: TaskEntry) {
  */
 export async function TaskList({ tasks, returnPath }: { tasks: TaskEntry[]; returnPath: string }) {
   const { t, intl } = await getOpsI18n();
+  // Assign / share (2026-11-28): every active staff member can be picked; shares of the listed tasks in one query.
+  const [staff, shares] = await Promise.all([
+    prisma.user.findMany({ where: { active: true, role: { not: "CUSTOMER" } }, select: { id: true, name: true, email: true }, orderBy: { name: "asc" } }),
+    tasks.length ? prisma.taskShare.findMany({ where: { taskId: { in: tasks.map((x) => x.id) } }, select: { taskId: true, user: { select: { id: true, name: true, email: true } } } }) : [],
+  ]);
+  const people = staff.map((u) => ({ id: u.id, name: u.name || u.email }));
   if (tasks.length === 0) {
     return <p className="text-sm text-secondary">{t("هنوز تسکی ثبت نشده.")}</p>;
   }
@@ -67,7 +76,14 @@ export async function TaskList({ tasks, returnPath }: { tasks: TaskEntry[]; retu
               )}
             </p>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-secondary">
-              {task.assignee && <span>{task.assignee.name}</span>}
+              <TaskPeople
+                kind="site"
+                id={task.id}
+                owner={task.assigneeId ? { id: task.assigneeId, name: task.assignee?.name ?? "—" } : null}
+                shared={shares.filter((s) => s.taskId === task.id).map((s) => ({ id: s.user.id, name: s.user.name || s.user.email }))}
+                users={people}
+                returnPath={returnPath}
+              />
               {task.dueAt && (
                 <span className={isOverdue(task) ? "font-semibold text-danger" : ""}>
                   {isOverdue(task) ? t("عقب‌افتاده: ") : t("سررسید: ")}

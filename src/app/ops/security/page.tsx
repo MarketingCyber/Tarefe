@@ -194,7 +194,7 @@ async function SetupInProgress({
       {/* eslint-disable-next-line @next/next/no-img-element -- a locally generated data: URL, not a remote image next/image would need to fetch/optimize */}
       <img src={qrDataUrl} alt={t("کد QR برای TOTP")} width={200} height={200} className="mt-4 rounded-xl border border-border" />
       <p data-testid="mfa-secret" className="font-latin mt-3 break-all rounded-lg bg-tint px-3 py-2 text-xs text-secondary">{secret}</p>
-      <p className="mt-1 text-xs text-secondary">{t("نمی‌توانی اسکن کنی؟ این کلید را دستی در اپلیکیشنت وارد کن.")}</p>
+      <p className="mt-1 text-xs text-secondary">{t("نمی‌توانی اسکن کنی؟ این کسرنخ را دستی در اپلیکیشنت وارد کن.")}</p>
 
       <form action={confirmSetup} className="mt-4 grid max-w-xs gap-2">
         <label htmlFor="confirm-code" className="text-xs font-semibold text-body">

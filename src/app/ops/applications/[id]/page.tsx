@@ -69,7 +69,7 @@ export default async function OpsApplicationDetailPage({ params }: { params: Pro
                 </p>
                 {application.lead && (
                   <p className="mt-1 text-xs text-secondary">
-                    {t("از لید:")}{" "}
+                    {t("از سرنخ:")}{" "}
                     <Link href={`/ops/leads/${application.lead.id}`} className="font-medium text-purple-900 hover:text-purple-600 hover:underline">
                       {application.lead.name}
                     </Link>

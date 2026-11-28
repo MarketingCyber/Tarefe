@@ -14,11 +14,12 @@ import { emailKey, personKeys, phoneKey } from "@/lib/dynamics/identity";
 import { TABLE_LABELS } from "@/lib/dynamics/view";
 import { LEAD_STATUS_FA } from "@/lib/status-labels";
 import { Badge, type BadgeTone } from "@/components/shared/Badge";
-import { FilterChip, HISTORY_TYPES, HistoryItem, happenedAt, plain, shown, shownDate } from "@/components/crm/customer/OldCrmParts";
+import { FilterChip, HISTORY_TYPES, HistoryItem, happenedAt, plain, shown } from "@/components/crm/customer/OldCrmParts";
 
 import { getOpsI18n } from "@/lib/ops-i18n/server";
 import { BackLink } from "@/components/crm/BackLink";
 import { RecordName } from "@/components/crm/RecordName";
+import { CrmFormSections } from "@/components/crm/CrmFormSections";
 /**
  * An old-CRM lead (Dynamics lead): who asked about what, where they came from (source), what became of it — the
  * contract it was converted to, or why it was closed — the same person's website form submissions (matched by
@@ -68,25 +69,12 @@ export async function CrmLead({ id, history, linkQuery }: { id: string; history?
   const historyShown = history && HISTORY_TYPES[history] ? historyAll.filter((r) => r.entity === history) : historyAll;
   const others = Object.entries(related).filter(([entity]) => !(entity in HISTORY_TYPES) && !(entity === "opportunity" && contractId));
 
-  const facts: [string, string | null][] = [
-    [t("منبع"), tn(shown(d, "leadsourcecode"))],
-    [t("نوع قرارداد"), shown(d, "new_type")],
-    [t("موبایل"), shown(d, "mobilephone") ?? shown(d, "telephone1")],
-    [t("ایمیل"), shown(d, "emailaddress1")],
-    [t("زبان مادری"), tn(shown(d, "new_motherllanguage"))],
-    [t("شهر"), [shown(d, "new_codeposti"), shown(d, "new_city")].filter(Boolean).join(" ") || null],
-    [t("تاریخ تولد"), shownDate(d, "new_birthday", false, intl)],
-    [t("مرحله"), shown(d, "new_step")],
-    [t("کد سرنخ"), shown(d, "new_leadcode")],
-    [t("مسئول"), shown(d, "ownerid")],
-    [t("ایجاد"), shownDate(d, "createdon", true, intl)],
-  ];
 
   return (
     <div className="container-page py-8">
       <BackLink fallback="/ops/leads" />
 
-      <div className="rounded-2xl border border-border bg-white p-6">
+      <div className="rounded-2xl border border-border bg-white p-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -142,24 +130,23 @@ export async function CrmLead({ id, history, linkQuery }: { id: string; history?
           </p>
         )}
 
-        <dl className="mt-4 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
-          {facts
-            .filter(([, v]) => v)
-            .map(([label, value]) => (
-              <div key={label} className="flex gap-2">
-                <dt className="shrink-0 text-secondary">{label}:</dt>
-                <dd className={`min-w-0 text-body [overflow-wrap:anywhere] ${label === t("موبایل") || label === t("ایمیل") ? "font-latin" : ""}`}>{value}</dd>
-              </div>
-            ))}
-        </dl>
         {plain(d.description) && <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-body [overflow-wrap:anywhere]">{plain(d.description)}</p>}
+      </div>
+
+      {/* The old CRM's lead form: same sections, order and labels (owner 2026-11-28); UTM / referrer only for marketing. */}
+      <div className="mt-4">
+        <CrmFormSections
+          entity="lead"
+          data={d}
+          skip={["fullname", "new_status", "description", ...(canAccessMarketing((await auth())?.user?.role) ? [] : ["new_utm_source", "new_utm_medium", "new_utm_campaign", "new_utm_content", "new_utm_term", "new_referrer_url"])]}
+        />
       </div>
 
       <CrmEditPanel entity="lead" id={record.crmId} data={d} state={state} returnPath={self} />
       <LeadLinks id={record.crmId} data={d} query={linkQuery?.slice(0, 100)} returnPath={self} />
 
-      <div className="mt-6 grid gap-6 @3xl:grid-cols-3">
-        <section className="rounded-2xl border border-border bg-white p-6 @3xl:col-span-2">
+      <div className="mt-4 grid gap-4 @3xl:grid-cols-3">
+        <section className="rounded-2xl border border-border bg-white p-4 @3xl:col-span-2">
           <h2 className="text-sm font-bold text-purple-900">{t("تاریخچه ({n})", { n: historyAll.length.toLocaleString(intl) })}</h2>
           {writeMode() !== "off" && (
             <div className="mt-3">
@@ -192,8 +179,8 @@ export async function CrmLead({ id, history, linkQuery }: { id: string; history?
           )}
         </section>
 
-        <div className="space-y-6">
-          <section className="rounded-2xl border border-border bg-white p-6">
+        <div className="space-y-4">
+          <section className="rounded-2xl border border-border bg-white p-4">
             <h2 className="text-sm font-bold text-purple-900">{t("فرم‌های سایت ({n})", { n: siteLeads.length.toLocaleString(intl) })}</h2>
             <p className="mt-1 text-xs text-secondary">{t("ثبت‌های همین شخص در سایت، با همان شماره یا ایمیل.")}</p>
             {siteLeads.length === 0 ? (
@@ -216,7 +203,7 @@ export async function CrmLead({ id, history, linkQuery }: { id: string; history?
           </section>
 
           {others.length > 0 && (
-            <section className="rounded-2xl border border-border bg-white p-6">
+            <section className="rounded-2xl border border-border bg-white p-4">
               <h2 className="mb-3 text-sm font-bold text-purple-900">{t("سوابق مرتبط")}</h2>
               <div className="space-y-4">
                 {others.map(([entity, rows]) => (

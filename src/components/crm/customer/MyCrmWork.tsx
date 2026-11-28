@@ -37,7 +37,7 @@ export async function MyCrmWork({ userId }: { userId: string }) {
     return (
       <section className="rounded-2xl border border-border bg-white p-6">
         <h2 className="text-sm font-bold text-purple-900">{t("کارهای من در CRM قدیم")}</h2>
-        <p className="mt-1 text-sm text-secondary">{t("بگویید در CRM قدیم کدام کاربر هستید تا تسک‌ها، مهلت‌ها و لیدهای خودتان این‌جا نمایش داده شود.")}</p>
+        <p className="mt-1 text-sm text-secondary">{t("بگویید در CRM قدیم کدام کاربر هستید تا تسک‌ها، مهلت‌ها و سرنخ‌های خودتان این‌جا نمایش داده شود.")}</p>
         <form action={setMyCrmUser} className="mt-3 flex flex-wrap items-center gap-2 text-sm">
           <select name="crmUserId" defaultValue="" aria-label={t("کاربر من در CRM قدیم")} className="rounded-full border border-border-strong bg-white px-3 py-2 text-xs font-medium text-purple-900">
             <option value="">{t("انتخاب کنید…")}</option>
@@ -59,7 +59,14 @@ export async function MyCrmWork({ userId }: { userId: string }) {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const mine = { deletedAt: null, ownerId: me.id };
-  const activityWhere = { ...mine, entity: { in: ACTIVITIES }, state: 0 };
+  // Tasks / calls / appointments colleagues shared with me count as mine too (crm_shares, 2026-11-28).
+  const sharedWithMe = (await prisma.crmShare.findMany({ where: { crmUserId: me.id }, select: { crmId: true } })).map((x) => x.crmId);
+  const activityWhere = {
+    deletedAt: null,
+    entity: { in: ACTIVITIES },
+    state: 0,
+    OR: [{ ownerId: me.id }, ...(sharedWithMe.length ? [{ crmId: { in: sharedWithMe } }] : [])],
+  };
   const deadlineWhere = { ...mine, entity: "opportunity", state: { in: [0, 1] }, dueAt: { gte: new Date(today - 30 * DAY), lt: new Date(today + 15 * DAY) } };
   const followUpWhere = { ...mine, entity: "incident", dueAt: { gte: new Date(today - 60 * DAY), lt: new Date(today + 8 * DAY) } };
   const leadWhere = { ...mine, entity: "lead", state: 0 };
@@ -96,7 +103,7 @@ export async function MyCrmWork({ userId }: { userId: string }) {
         <Tile href={`/ops/tasks?owner=${owner}&due=today`} label={t("کارهای امروز")} value={dueToday} intl={intl} />
         <Tile href={`/ops/contracts?owner=${owner}`} label={t("مهلت‌های لغو")} value={deadlineCount} intl={intl} />
         <Tile href={`/ops/tickets?owner=${owner}`} label={t("پیگیری تیکت")} value={followUpCount} intl={intl} />
-        <Tile href={`/ops/leads?result=open&owner=${owner}`} label={t("لید باز")} value={leadCount} intl={intl} />
+        <Tile href={`/ops/leads?result=open&owner=${owner}`} label={t("سرنخ باز")} value={leadCount} intl={intl} />
       </div>
 
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
@@ -185,7 +192,7 @@ export async function MyCrmWork({ userId }: { userId: string }) {
 
           {leads.length > 0 && (
             <div>
-              <h3 className="mb-2 text-xs font-bold text-secondary">{t("لیدهای باز من")}</h3>
+              <h3 className="mb-2 text-xs font-bold text-secondary">{t("سرنخ‌های باز من")}</h3>
               <ul className="divide-y divide-border rounded-xl border border-border">
                 {leads.map((r) => {
                   const d = r.data as Record<string, unknown>;

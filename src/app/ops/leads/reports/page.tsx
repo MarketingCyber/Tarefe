@@ -40,9 +40,9 @@ export default async function LeadReportsPage({ searchParams }: { searchParams: 
   return (
     <div className="container-page py-8">
       <BackLink fallback="/ops/leads" />
-      <h1 className="text-2xl font-bold text-purple-900">{t("گزارش لیدها")}</h1>
+      <h1 className="text-2xl font-bold text-purple-900">{t("گزارش سرنخ‌ها")}</h1>
       <p className="mt-1 max-w-[80ch] text-sm leading-relaxed text-secondary">
-        {t("سرنخ‌هایی که در این بازه ثبت شده‌اند. «تماس ثبت‌شده» یعنی تماسی که در CRM روی خود سرنخ ثبت شده (دکمه‌ی «نتیجه تماس» برای هر تماس یکی ثبت می‌کند)؛ تماس‌هایی که قبلاً ثبت نمی‌شدند در این عددها نیستند. قیف به تفکیک منبع و دلیل بستن در صفحه‌ی لیدهاست.")}
+        {t("سرنخ‌هایی که در این بازه ثبت شده‌اند. «تماس ثبت‌شده» یعنی تماسی که در CRM روی خود سرنخ ثبت شده (دکمه‌ی «نتیجه تماس» برای هر تماس یکی ثبت می‌کند)؛ تماس‌هایی که قبلاً ثبت نمی‌شدند در این عددها نیستند. قیف به تفکیک منبع و دلیل بستن در صفحه‌ی سرنخ‌هاست.")}
       </p>
       <div className="mt-5 flex flex-wrap gap-1.5">
         {PERIODS.map((p) => (

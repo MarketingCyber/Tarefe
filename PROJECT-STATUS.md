@@ -4,7 +4,7 @@
 what comes next.** Updated with every change (see [Keeping this file current](#keeping-this-file-current)); the
 [changelog](#changelog) at the end records each update.
 
-Last updated: **2026-11-23**
+Last updated: **2026-11-28**
 
 ---
 
@@ -416,6 +416,7 @@ BayatSoft notifications, WhatsApp, …). Maps in `docs/crm-redesign/`.
 
 | Item | State | Next step |
 |---|---|---|
+| CRM staff-feedback batch 2 (denser pages, task assign/share, old-CRM names) | **built locally, not deployed** (owner: do all changes locally, then publish together; more requests coming) | owner's next requests → deploy all → `db push` on prod (new tables task_shares, crm_shares; not during a backup dump) |
 | Write-back (close task, add note) | live in **dry** mode | team tries it → owner says go → switch to **on** |
 | Automations test mode | Kündigungsfrist + Vertragsende comparing daily | find Vertragsende's real rule; confirm "Won" contracts are skipped |
 | Mobile app | built, not published | customer identity + real data (§12 steps 2–4), accounts (§13) |
@@ -619,3 +620,4 @@ then switch `APP_ENABLED` on in production (owner's OK) and publish.
 | 2026-11-23 | Sign-out no longer sends users to 0.0.0.0 (`signOut({ redirectTo })` + server `AUTH_URL=https://tarefe.de`, `AUTH_TRUST_HOST=true`). CRM on slow / throttled connections (staff in Iran): menu links no longer prefetch every page, no Google Tag Manager on /ops. Proxy log showed Iranian requests reach the server and succeed but arrive in ~20 s bursts (network throttling on the way) | yes, 2026-11-23 (server .env backup: .env.before-authurl-20261123) |
 | 2026-11-23 | **Cloudflare test for staff in Iran: `ops.tarefe.de`** = same site through Cloudflare proxy (DNS record created via the server's Cloudflare token, certificate via certbot dns-cloudflare, OpenResty `/opt/tarefesite/nginx/conf.d/ops-tarefe.conf`, noindex). Script files served from Cloudflare cache (HIT). Auth route now takes the public address from X-Forwarded-Host (tarefe.de / ops.tarefe.de), AUTH_URL removed again, AUTH_TRUST_HOST=true (.env backup .env.before-authtrusthost-20261123); sign-out checked on both hosts. Note: `crm.tarefe.de` already exists and points to another server (85.215.240.130) — not ours, untouched. Undo test: delete ops-tarefe.conf + reload, delete the DNS record | yes, 2026-11-23 |
 | 2026-11-23 | **Staff CRM moved to `ops.tarefe.de`** (owner: much faster through Cloudflare). OpenResty on tarefe.de: `location ^~ /ops` → 302 to ops.tarefe.de (backup `/opt/tarefe.de/tarefe-next.conf.before-ops-redirect-20261123`); CRM menu: sign-out → /login on ops.tarefe.de, «back to website» → https://tarefe.de/fa. Public site and customer portal stay on tarefe.de | yes, 2026-11-23 |
+| 2026-11-28 | **CRM batch (local only)**: record pages (customer, contract, lead, ticket) now show the old CRM's own form — its sections, field order and labels, filled fields only, packed into 1–3 columns (`CrmFormSections`), so more fits on one laptop screen; HTML in Dynamics text fields shown as plain text. Tasks can be **reassigned** or **shared**: old-CRM tasks/calls/appointments via Dynamics assign + GrantAccess/RevokeAccess (shares mirrored in new table `crm_shares`), site tasks via new table `task_shares`; «my tasks» include shared ones; quick-add task can pick an assignee. Persian UI says «سرنخ» instead of «لید» like the old CRM | no — waiting for the owner's other changes |

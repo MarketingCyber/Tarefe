@@ -55,7 +55,7 @@ export default async function LeadQueuePage({ searchParams }: { searchParams: Pr
   return (
     <div className="container-page py-8">
       <Link href="/ops/leads" className="text-sm font-medium text-secondary hover:text-purple-600">
-        {t("← لیدها")}
+        {t("← سرنخ‌ها")}
       </Link>
       <h1 className="mt-2 text-2xl font-bold text-purple-900">{t("صف سرنخ‌ها")}</h1>
       <p className="mt-1 max-w-[80ch] text-sm leading-relaxed text-secondary">

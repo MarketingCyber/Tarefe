@@ -34,8 +34,8 @@ export default async function OpsOverview() {
   ]);
 
   const stats = [
-    { label: t("لیدهای جدید"), value: newLeads, href: "/ops/leads" },
-    { label: t("مجموع لیدها"), value: totalLeads, href: "/ops/leads" },
+    { label: t("سرنخ‌های جدید"), value: newLeads, href: "/ops/leads" },
+    { label: t("مجموع سرنخ‌ها"), value: totalLeads, href: "/ops/leads" },
     { label: t("قراردادهای فعال"), value: activeContracts, href: "/ops/contracts" },
     { label: t("تیکت‌های باز"), value: openTickets, href: "/ops/tickets" },
     { label: t("سررسیدهای ۷ روز آینده"), value: deadlinesSoon, href: "/ops/contracts" },

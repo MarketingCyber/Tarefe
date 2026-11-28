@@ -24,6 +24,7 @@ import { CONTRACT_STATUS_FA, APPLICATION_STATUS_FA, TICKET_STATUS_FA, LEAD_STATU
 import { getOpsI18n } from "@/lib/ops-i18n/server";
 import { BackLink } from "@/components/crm/BackLink";
 import { RecordName } from "@/components/crm/RecordName";
+import { CrmFormSections } from "@/components/crm/CrmFormSections";
 const CONTRACT_STATUS_TONE: Record<string, BadgeTone> = {
   ACTIVE: "success",
   PENDING: "warning",
@@ -65,7 +66,7 @@ export default async function CustomerDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ docError?: string; history?: string; all?: string }>;
 }) {
-  const { t, tn, intl } = await getOpsI18n();
+  const { t, intl } = await getOpsI18n();
   const session = await auth();
   if (!canAccessPipeline(session?.user?.role)) redirect("/ops");
 
@@ -130,7 +131,7 @@ export default async function CustomerDetailPage({
     <div className="container-page py-8">
       <BackLink fallback="/ops/customers" />
 
-      <div className="rounded-2xl border border-border bg-white p-6">
+      <div className="rounded-2xl border border-border bg-white p-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -167,16 +168,9 @@ export default async function CustomerDetailPage({
         <dl className="mt-4 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
           {(
             [
-              [t("شماره مشتری"), shown(c, "new_customernumber")],
-              [t("کد معرف"), shown(c, "new_id") ?? account?.referralCode ?? null],
+              // Old-CRM fields come from its own form below (CrmFormSections); here only the site account and the masked IBAN.
               [t("معرفی‌شده با کد"), account?.referredByCode ?? null],
-              [t("امتیاز"), totalPoints !== null ? totalPoints.toLocaleString(intl) : null],
-              [t("تاریخ تولد"), shownDate(c, "birthdate", false, intl)],
-              [t("زبان مادری"), tn(shown(c, "new_motherllanguage"))],
-              [t("نحوه آشنایی"), tn(shown(c, "new_nahvehashnaee"))],
               ["IBAN", iban],
-              [t("مسئول"), shown(c, "ownerid")],
-              [t("مشتری از"), contact ? shownDate(c, "createdon", false, intl) : null],
               [t("عضویت سایت"), account ? account.createdAt.toLocaleDateString(intl, { calendar: "gregory" }) : null],
               [t("زبان سایت"), account ? account.locale.toUpperCase() : null],
             ] as [string, string | null][]
@@ -208,8 +202,19 @@ export default async function CustomerDetailPage({
         )}
       </div>
 
-      <div className="mt-6 grid gap-6 @3xl:grid-cols-3">
-        <div className="space-y-6 @3xl:col-span-2">
+      {contact && (
+        <div className="mt-4">
+          {/* The old CRM's customer form: same sections, order and labels (owner 2026-11-28); IBAN / BIC stay masked above. */}
+          <CrmFormSections
+            entity="contact"
+            data={c}
+            skip={["fullname", "emailaddress1", "mobilephone", "telephone1", "new_strasse", "new_hausnummer", "new_plz", "new_stadt", "new_iban", "new_bic", ...SERVICE_FLAGS.map(([f]) => f), "new_re_hr_hp", "new_en_tel_ensurance"]}
+          />
+        </div>
+      )}
+
+      <div className="mt-4 grid gap-4 @3xl:grid-cols-3">
+        <div className="space-y-4 @3xl:col-span-2">
           {/* Active and inactive contracts as two lists, like the old CRM's customer form (staff feedback 2026-11-18). */}
           <Section title={t("قراردادهای فعال ({n})", { n: activeContracts.length + activeSite.length })}>
             {activeContracts.length + activeSite.length === 0 ? (
@@ -227,7 +232,7 @@ export default async function CustomerDetailPage({
           </Section>
 
           {inactiveContracts.length + inactiveSite.length > 0 && (
-            <details className="group rounded-2xl border border-border bg-white p-6">
+            <details className="group rounded-2xl border border-border bg-white p-4">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
                 <h2 className="text-sm font-bold text-purple-900">{t("قراردادهای غیرفعال ({n})", { n: inactiveContracts.length + inactiveSite.length })}</h2>
                 <span className="text-xs font-medium text-secondary group-open:hidden">{t("نمایش")}</span>
@@ -407,7 +412,7 @@ export default async function CustomerDetailPage({
           )}
 
           {relatedLeads.length > 0 && (
-            <Section title={t("لیدهای سایت ({n})", { n: relatedLeads.length })} note={t("بر اساس ایمیل تطبیق داده شده‌اند.")}>
+            <Section title={t("سرنخ‌های سایت ({n})", { n: relatedLeads.length })} note={t("بر اساس ایمیل تطبیق داده شده‌اند.")}>
               <div className="space-y-2">
                 {relatedLeads.map((l) => (
                   <Link key={l.id} href={`/ops/leads/${l.id}`} className="flex items-center justify-between rounded-xl border border-border p-3 text-sm transition-colors hover:border-purple-600">
@@ -423,7 +428,7 @@ export default async function CustomerDetailPage({
         </div>
 
         <div className="space-y-6">
-          <div className="rounded-2xl border border-border bg-white p-6">
+          <div className="rounded-2xl border border-border bg-white p-4">
             <h2 className="mb-4 text-sm font-bold text-purple-900">{t("تسک‌ها")}</h2>
             {account && (
               <>
@@ -464,7 +469,7 @@ export default async function CustomerDetailPage({
           </div>
 
           {contact && (
-            <div className="rounded-2xl border border-border bg-white p-6">
+            <div className="rounded-2xl border border-border bg-white p-4">
               <h2 className="text-sm font-bold text-purple-900">{t("امتیازها")}</h2>
               <p className="mt-1 text-2xl font-bold tabular-nums text-purple-900">{(totalPoints ?? 0).toLocaleString(intl)}</p>
               {points.length > 0 && (
@@ -478,7 +483,7 @@ export default async function CustomerDetailPage({
           )}
 
           {others.length > 0 && (
-            <div className="rounded-2xl border border-border bg-white p-6">
+            <div className="rounded-2xl border border-border bg-white p-4">
               <h2 className="mb-3 text-sm font-bold text-purple-900">{t("سایر سوابق در CRM قدیم")}</h2>
               <div className="space-y-4">
                 {others.map(([entity, rows]) => (
@@ -502,7 +507,7 @@ export default async function CustomerDetailPage({
           )}
 
           {account && account.conversations.length > 0 && (
-            <div className="rounded-2xl border border-border bg-white p-6">
+            <div className="rounded-2xl border border-border bg-white p-4">
               <h2 className="mb-3 text-sm font-bold text-purple-900">{t("گفتگوهای اپ")}</h2>
               <ul className="space-y-1.5">
                 {account.conversations.map((cv) => (
@@ -517,7 +522,7 @@ export default async function CustomerDetailPage({
           )}
 
           {account && (
-            <div className="rounded-2xl border border-border bg-white p-6">
+            <div className="rounded-2xl border border-border bg-white p-4">
               <h2 className="mb-4 text-sm font-bold text-purple-900">{t("فعالیت‌های سایت")}</h2>
               <ActivityTimeline entries={activityLogs} />
             </div>
@@ -570,7 +575,7 @@ async function SiteContract({ ct }: { ct: { id: string; provider: string; produc
 
 function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-2xl border border-border bg-white p-6">
+    <div className="rounded-2xl border border-border bg-white p-4">
       <h2 className="text-sm font-bold text-purple-900">{title}</h2>
       {note && <p className="mb-3 mt-1 text-xs text-secondary">{note}</p>}
       <div className={note ? "" : "mt-3"}>{children}</div>

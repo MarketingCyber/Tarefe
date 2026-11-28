@@ -100,7 +100,7 @@ export async function CrmEditPanel({
 
 async function leadCustomerName(data: Record<string, unknown>): Promise<string | null> {
   const F = "@OData.Community.Display.V1.FormattedValue";
-  for (const k of ["_parentcontactid_value", "_customerid_value"]) if (typeof data[k] === "string") return String(data[`${k}${F}`] ?? "مشتری لید");
+  for (const k of ["_parentcontactid_value", "_customerid_value"]) if (typeof data[k] === "string") return String(data[`${k}${F}`] ?? "مشتری سرنخ");
   for (const key of personKeys(data)) {
     const matches = await prisma.crmRecord.findMany({ where: { entity: "contact", deletedAt: null, refs: { has: key } }, select: { data: true }, take: 2 });
     if (matches.length === 1) return String((matches[0].data as Record<string, unknown>).fullname ?? "مشتری موجود");

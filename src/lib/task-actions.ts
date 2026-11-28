@@ -59,6 +59,41 @@ export async function createTask(formData: FormData) {
   revalidatePath(returnPath);
 }
 
+/** Hands a task over to another staff member completely (2026-11-28). */
+export async function reassignTask(formData: FormData) {
+  const session = await requireStaff();
+  if (!session) return;
+  const taskId = String(formData.get("taskId") ?? "");
+  const userId = String(formData.get("userId") ?? "");
+  const target = await prisma.user.findFirst({ where: { id: userId, active: true }, select: { id: true, role: true } });
+  if (!taskId || !target || !isStaffRole(target.role)) return;
+  await prisma.task.update({ where: { id: taskId }, data: { assigneeId: target.id } });
+  await prisma.taskShare.deleteMany({ where: { taskId, userId: target.id } });
+  revalidatePath((formData.get("returnPath") as string) || "/ops/tasks");
+}
+
+/** Shares a task with another staff member: they see it in «کارهای من» too; the assignee stays responsible. */
+export async function shareTask(formData: FormData) {
+  const session = await requireStaff();
+  if (!session) return;
+  const taskId = String(formData.get("taskId") ?? "");
+  const userId = String(formData.get("userId") ?? "");
+  const [task, target] = await Promise.all([
+    prisma.task.findUnique({ where: { id: taskId }, select: { assigneeId: true } }),
+    prisma.user.findFirst({ where: { id: userId, active: true }, select: { id: true, role: true } }),
+  ]);
+  if (!task || !target || !isStaffRole(target.role) || task.assigneeId === target.id) return;
+  await prisma.taskShare.upsert({ where: { taskId_userId: { taskId, userId: target.id } }, create: { taskId, userId: target.id }, update: {} });
+  revalidatePath((formData.get("returnPath") as string) || "/ops/tasks");
+}
+
+export async function unshareTask(formData: FormData) {
+  const session = await requireStaff();
+  if (!session) return;
+  await prisma.taskShare.deleteMany({ where: { taskId: String(formData.get("taskId") ?? ""), userId: String(formData.get("userId") ?? "") } });
+  revalidatePath((formData.get("returnPath") as string) || "/ops/tasks");
+}
+
 export async function toggleTaskStatus(formData: FormData) {
   const session = await requireStaff();
   if (!session) return;

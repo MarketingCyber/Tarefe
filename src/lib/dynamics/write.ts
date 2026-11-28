@@ -107,6 +107,9 @@ export const LEAD_CLOSE_REASONS: [number, string][] = [
 const LEAD_CLOSED_STAGE = 100000004; // «بسته شده»
 
 const ENTITY_SET: Record<string, string> = { lead: "leads", contact: "contacts", opportunity: "opportunities", incident: "incidents" };
+/** Activities that can be assigned and shared too (2026-11-28: tasks assignable / shareable between operators). */
+const ACTIVITY_SET: Record<string, string> = { task: "tasks", phonecall: "phonecalls", appointment: "appointments" };
+const setOf = (entity: string) => ENTITY_SET[entity] ?? ACTIVITY_SET[entity];
 const allowed = (list: [number, string][], v: number) => list.some(([value]) => value === v);
 
 async function openLead(id: string) {
@@ -117,7 +120,7 @@ async function openLead(id: string) {
 }
 
 async function writeAndReadBack(entity: string, id: string, body: Record<string, unknown>) {
-  await crmWrite("PATCH", `${ENTITY_SET[entity]}(${id})`, body);
+  await crmWrite("PATCH", `${setOf(entity)}(${id})`, body);
   await saveMirrorRecords(entity, [await crmGet<Record<string, unknown>>(mirrorReadPath(entity, id))]);
 }
 
@@ -173,15 +176,55 @@ export async function assignableUsers(): Promise<{ id: string; name: string }[]>
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Assigns a lead / customer / contract / ticket to another old-CRM user. */
+/** Assigns a lead / customer / contract / ticket — or a task / phone call / appointment — to another old-CRM user. */
 export async function assignRecord(entity: string, id: string, userId: string, actor: { id: string; name: string }) {
   const mode = writeMode();
   if (mode === "off") throw new WriteRefused("نوشتن در CRM قدیم خاموش است.");
-  if (!ENTITY_SET[entity] || !GUID.test(id) || !GUID.test(userId)) throw new WriteRefused("رکورد نامعتبر است.");
+  if (!setOf(entity) || !GUID.test(id) || !GUID.test(userId)) throw new WriteRefused("رکورد نامعتبر است.");
   const user = (await assignableUsers()).find((u) => u.id === userId.toLowerCase());
   if (!user) throw new WriteRefused("این کاربر در CRM قدیم فعال نیست.");
   if (mode === "on") await writeAndReadBack(entity, id, { "ownerid@odata.bind": `/systemusers(${user.id})` });
   await log(actor.id, entity, id, mode === "on" ? "assigned" : "assigned_dry_run", `Assigned to ${user.name} by ${actor.name}`);
+}
+
+/**
+ * Shares an old-CRM task / phone call / appointment with another old-CRM user — Dynamics' own sharing (GrantAccess:
+ * read, write, append), as operators do it there — and records it in crm_shares so the colleague sees it in the new
+ * CRM's «کارهای من» / «تسک‌ها» (2026-11-28). The owner stays responsible; nothing is deleted. Unsharing: RevokeAccess.
+ */
+export async function shareActivity(entity: string, id: string, userId: string, actor: { id: string; name: string }) {
+  const mode = writeMode();
+  if (mode === "off") throw new WriteRefused("نوشتن در CRM قدیم خاموش است.");
+  if (!ACTIVITY_SET[entity] || !GUID.test(id) || !GUID.test(userId)) throw new WriteRefused("رکورد نامعتبر است.");
+  const user = (await assignableUsers()).find((u) => u.id === userId.toLowerCase());
+  if (!user) throw new WriteRefused("این کاربر در CRM قدیم فعال نیست.");
+  if (mode === "on")
+    await crmWrite("POST", "GrantAccess", {
+      Target: { "@odata.type": `Microsoft.Dynamics.CRM.${entity}`, activityid: id },
+      PrincipalAccess: {
+        Principal: { "@odata.type": "Microsoft.Dynamics.CRM.systemuser", systemuserid: user.id },
+        AccessMask: "ReadAccess, WriteAccess, AppendAccess",
+      },
+    });
+  await prisma.crmShare.upsert({
+    where: { entity_crmId_crmUserId: { entity, crmId: id.toLowerCase(), crmUserId: user.id } },
+    create: { entity, crmId: id.toLowerCase(), crmUserId: user.id, sharedById: actor.id },
+    update: {},
+  });
+  await log(actor.id, entity, id, mode === "on" ? "shared" : "shared_dry_run", `Shared with ${user.name} by ${actor.name}`);
+}
+
+export async function unshareActivity(entity: string, id: string, userId: string, actor: { id: string; name: string }) {
+  const mode = writeMode();
+  if (mode === "off") throw new WriteRefused("نوشتن در CRM قدیم خاموش است.");
+  if (!ACTIVITY_SET[entity] || !GUID.test(id) || !GUID.test(userId)) throw new WriteRefused("رکورد نامعتبر است.");
+  if (mode === "on")
+    await crmWrite("POST", "RevokeAccess", {
+      Target: { "@odata.type": `Microsoft.Dynamics.CRM.${entity}`, activityid: id },
+      Revokee: { "@odata.type": "Microsoft.Dynamics.CRM.systemuser", systemuserid: userId.toLowerCase() },
+    });
+  await prisma.crmShare.deleteMany({ where: { entity, crmId: id.toLowerCase(), crmUserId: userId.toLowerCase() } });
+  await log(actor.id, entity, id, mode === "on" ? "unshared" : "unshared_dry_run", `Unshared from ${userId} by ${actor.name}`);
 }
 
 /** Schedules a follow-up phone call (a Dynamics phone call activity) on a lead / customer / contract / ticket, for an old-CRM user. */

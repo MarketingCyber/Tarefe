@@ -96,6 +96,21 @@ export async function assignCrmRecord(_prev: WriteResult, formData: FormData): P
   return run(formData, "واگذار شد.", (actor) => assignRecord(String(formData.get("entity")), String(formData.get("id")), String(formData.get("userId")), actor));
 }
 
+/** Shares an old-CRM task / call / appointment with a colleague (Dynamics GrantAccess + crm_shares). */
+export async function shareCrmActivity(_prev: WriteResult, formData: FormData): Promise<WriteResult> {
+  return run(formData, "به اشتراک گذاشته شد.", async (actor) => {
+    const { shareActivity } = await import("@/lib/dynamics/write");
+    await shareActivity(String(formData.get("entity")), String(formData.get("id")), String(formData.get("userId")), actor);
+  });
+}
+
+export async function unshareCrmActivity(_prev: WriteResult, formData: FormData): Promise<WriteResult> {
+  return run(formData, "اشتراک برداشته شد.", async (actor) => {
+    const { unshareActivity } = await import("@/lib/dynamics/write");
+    await unshareActivity(String(formData.get("entity")), String(formData.get("id")), String(formData.get("userId")), actor);
+  });
+}
+
 /** The date / time field is in the operator's own time zone; the browser sends its offset with it. */
 export async function scheduleCrmCall(_prev: WriteResult, formData: FormData): Promise<WriteResult> {
   return run(formData, "تماس بعدی در CRM قدیم ثبت شد.", (actor) => {

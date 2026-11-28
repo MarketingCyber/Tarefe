@@ -1,5 +1,7 @@
 import { createTask } from "@/lib/task-actions";
 import { getOpsI18n } from "@/lib/ops-i18n/server";
+import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/db";
 
 /**
  * Compact task-creation form, embeddable wherever a task should link back
@@ -23,6 +25,11 @@ export async function QuickAddTask({
   customerId?: string;
 }) {
   const { t } = await getOpsI18n();
+  // Who the task is for (2026-11-28): default me, or any active staff member.
+  const [session, staff] = await Promise.all([
+    auth(),
+    prisma.user.findMany({ where: { active: true, role: { not: "CUSTOMER" } }, select: { id: true, name: true, email: true }, orderBy: { name: "asc" } }),
+  ]);
   return (
     <form action={createTask} className="flex flex-wrap items-center gap-2">
       <input type="hidden" name="returnPath" value={returnPath} />
@@ -41,6 +48,13 @@ export async function QuickAddTask({
         name="dueAt"
         className="font-latin rounded-lg border border-border-strong bg-white px-2.5 py-2 text-xs text-purple-900 outline-none transition-colors focus:border-purple-600 focus:ring-2 focus:ring-purple-600/25"
       />
+      <select name="assigneeId" defaultValue={session?.user?.id ?? ""} aria-label={t("برای")} className="rounded-lg border border-border-strong bg-white px-2 py-2 text-xs font-medium text-purple-900">
+        {staff.map((u) => (
+          <option key={u.id} value={u.id}>
+            {u.id === session?.user?.id ? t("من") : u.name || u.email}
+          </option>
+        ))}
+      </select>
       <select name="priority" defaultValue="NORMAL" className="rounded-lg border border-border-strong bg-white px-2 py-2 text-xs font-medium text-purple-900">
         <option value="LOW">{t("کم")}</option>
         <option value="NORMAL">{t("عادی")}</option>

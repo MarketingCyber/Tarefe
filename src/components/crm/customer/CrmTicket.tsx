@@ -12,6 +12,7 @@ import { FilterChip, HISTORY_TYPES, HistoryItem, happenedAt, plain, shown, shown
 import { getOpsI18n } from "@/lib/ops-i18n/server";
 import { BackLink } from "@/components/crm/BackLink";
 import { RecordName } from "@/components/crm/RecordName";
+import { CrmFormSections } from "@/components/crm/CrmFormSections";
 /**
  * An old-CRM ticket (Dynamics incident) — what the customer asked, the operator's note, the contract and customer
  * it's about, the follow-up date, and its history (e-mails, calls, tasks, notes filed on it). Read-only until
@@ -47,21 +48,12 @@ export async function CrmTicket({ id, history }: { id: string; history?: string 
   const historyShown = history && HISTORY_TYPES[history] ? historyAll.filter((r) => r.entity === history) : historyAll;
   const others = Object.entries(related).filter(([entity]) => !(entity in HISTORY_TYPES));
 
-  const facts: [string, string | null][] = [
-    [t("شماره"), shown(d, "ticketnumber")],
-    [t("کد سایت"), shown(d, "new_ticket_code")],
-    [t("نوع قرارداد"), shown(d, "new_category")],
-    [t("اولویت"), tn(statusFa(shown(d, "prioritycode")))],
-    [t("مسئول"), shown(d, "ownerid")],
-    [t("ایجاد"), shownDate(d, "createdon", true, intl)],
-    [t("آخرین تغییر"), shownDate(d, "modifiedon", true, intl)],
-  ];
 
   return (
     <div className="container-page py-8">
       <BackLink fallback="/ops/tickets" />
 
-      <div className="rounded-2xl border border-border bg-white p-6">
+      <div className="rounded-2xl border border-border bg-white p-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -112,23 +104,18 @@ export async function CrmTicket({ id, history }: { id: string; history?: string 
           </div>
         )}
 
-        <dl className="mt-4 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
-          {facts
-            .filter(([, v]) => v)
-            .map(([label, value]) => (
-              <div key={label} className="flex gap-2">
-                <dt className="shrink-0 text-secondary">{label}:</dt>
-                <dd className="min-w-0 text-body [overflow-wrap:anywhere]">{value}</dd>
-              </div>
-            ))}
-        </dl>
+      </div>
+
+      {/* The old CRM's ticket form: same sections, order and labels (owner 2026-11-28). */}
+      <div className="mt-4">
+        <CrmFormSections entity="incident" data={d} skip={["title", "new_status", "description", "new_description_operator"]} />
       </div>
 
       <CrmEditPanel entity="incident" id={record.crmId} data={d} state={Number(d.statecode)} returnPath={self} />
 
-      <div className="mt-6 grid gap-6 @3xl:grid-cols-3">
-        <div className="space-y-6 @3xl:col-span-2">
-          <section className="rounded-2xl border border-border bg-white p-6">
+      <div className="mt-4 grid gap-4 @3xl:grid-cols-3">
+        <div className="space-y-4 @3xl:col-span-2">
+          <section className="rounded-2xl border border-border bg-white p-4">
             <h2 className="text-sm font-bold text-purple-900">{t("شرح درخواست")}</h2>
             <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-body [overflow-wrap:anywhere]">{description || t("شرحی ثبت نشده.")}</p>
             {operatorNote && (
@@ -139,7 +126,7 @@ export async function CrmTicket({ id, history }: { id: string; history?: string 
             )}
           </section>
 
-          <section className="rounded-2xl border border-border bg-white p-6">
+          <section className="rounded-2xl border border-border bg-white p-4">
             <h2 className="text-sm font-bold text-purple-900">{t("تاریخچه ({n})", { n: historyAll.length.toLocaleString(intl) })}</h2>
             {writeMode() !== "off" && (
               <div className="mt-3">
@@ -174,8 +161,8 @@ export async function CrmTicket({ id, history }: { id: string; history?: string 
         </div>
 
         {others.length > 0 && (
-          <div className="space-y-6">
-            <section className="rounded-2xl border border-border bg-white p-6">
+          <div className="space-y-4">
+            <section className="rounded-2xl border border-border bg-white p-4">
               <h2 className="mb-3 text-sm font-bold text-purple-900">{t("سوابق مرتبط")}</h2>
               <div className="space-y-4">
                 {others.map(([entity, rows]) => (

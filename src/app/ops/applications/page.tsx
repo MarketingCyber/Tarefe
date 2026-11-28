@@ -36,7 +36,7 @@ export default async function OpsApplicationsPage() {
 
       {applications.length === 0 ? (
         <div className="mt-8">
-          <EmptyState icon={ClipboardText} title={t("هنوز درخواستی ثبت نشده")} body={t("با پیش‌رفتن یک لید واجد شرایط با ارائه‌دهنده، یک درخواست ساخته می‌شود.")} />
+          <EmptyState icon={ClipboardText} title={t("هنوز درخواستی ثبت نشده")} body={t("با پیش‌رفتن یک سرنخ واجد شرایط با ارائه‌دهنده، یک درخواست ساخته می‌شود.")} />
         </div>
       ) : (
         <div className="mt-6 overflow-x-auto rounded-xl border border-border bg-white">
