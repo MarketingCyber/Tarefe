@@ -58,7 +58,8 @@ const HISTORY_PAGE = 40;
  * Customer 360 across both CRMs (lib/crm/customer360.ts). `id` is either an old-CRM contact GUID or a tarefe.de
  * account id; when both exist for the same person (same e-mail or phone) the page shows them together:
  *  - old CRM (Dynamics mirror, read-only for now): contracts, tickets, the merged history of e-mails, calls, tasks,
- *    appointments and notes — including those filed on the person's contracts and tickets — points and the rest;
+ *    appointments and notes — including those filed on the person's contracts and tickets — and the rest (no points:
+ *    the points system is retired, owner 2026-11-28);
  *  - tarefe.de / app: applications, documents, tickets, tasks, conversations and leads matched by e-mail.
  */
 export default async function CustomerDetailPage({
@@ -95,7 +96,6 @@ export default async function CustomerDetailPage({
   const activeSite = account?.contracts.filter((ct) => ct.status !== "CANCELLED") ?? [];
   const inactiveSite = account?.contracts.filter((ct) => ct.status === "CANCELLED") ?? [];
   const tickets = related.incident ?? [];
-  const points = related.new_points ?? [];
   const historyAll = Object.keys(HISTORY_TYPES)
     .flatMap((k) => related[k] ?? [])
     .sort((a, b) => happenedAt(b) - happenedAt(a));
@@ -137,7 +137,6 @@ export default async function CustomerDetailPage({
   // «توضیحات» — staff notes about the person («مشتری حساس» …): read first, so at the top next to the details.
   const description = typeof c.description === "string" ? plainText(c.description) : "";
   const services = SERVICE_FLAGS.filter(([f]) => c[f] === true || c[f] === 1);
-  const totalPoints = typeof c.new_total_point_rollup === "number" ? c.new_total_point_rollup : null;
 
   return (
     <div className="container-page py-8">
@@ -517,19 +516,6 @@ export default async function CustomerDetailPage({
             )}
           </Panel>
 
-          {contact && (
-            <Panel title={t("امتیازها")}>
-              <p className="mt-1 text-2xl font-bold tabular-nums text-purple-900">{(totalPoints ?? 0).toLocaleString(intl)}</p>
-              {points.length > 0 && (
-                <ul className="mt-3 space-y-1.5 text-sm">
-                  {points.slice(0, 8).map((p) => (
-                    <PointRow key={p.crmId} r={p} />
-                  ))}
-                </ul>
-              )}
-            </Panel>
-          )}
-
           {others.length > 0 && (
             <Panel title={t("سایر سوابق در CRM قدیم")}>
               <div className="space-y-4">
@@ -581,19 +567,6 @@ export default async function CustomerDetailPage({
         </div>
       )}
     </div>
-  );
-}
-
-async function PointRow({ r }: { r: CrmRow }) {
-  const { intl } = await getOpsI18n();
-  const amount = r.data.new_point ?? r.data.new_points ?? r.data.new_amount;
-  return (
-    <li className="flex items-baseline justify-between gap-3">
-      <Link href={`/ops/old-crm/new_points/${r.crmId}`} className="min-w-0 truncate text-body hover:text-purple-600 hover:underline">
-        <RecordName entity={"new_points"} data={r.data} />
-      </Link>
-      <span className="shrink-0 tabular-nums text-secondary">{typeof amount === "number" ? amount.toLocaleString(intl) : shownDate(r.data, "createdon", false, intl)}</span>
-    </li>
   );
 }
 

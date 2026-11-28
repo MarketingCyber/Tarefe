@@ -13,6 +13,9 @@ import { getOpsI18n } from "@/lib/ops-i18n/server";
  */
 type Meta = { type: string; hidden: boolean };
 
+// The old CRM's points system and its gold / silver levels are retired (owner 2026-11-14, again 2026-11-28): never shown.
+const RETIRED = new Set(["new_point_desc", "new_star", "new_total_point", "new_total_point_rollup", "new_total_point_rollup_date", "new_total_point_rollup_state", "new_customer_type", "new_opp_point"]);
+
 export async function CrmFormSections({
   entity,
   data,
@@ -32,7 +35,7 @@ export async function CrmFormSections({
     prisma.crmField.findMany({ where: { entity }, select: { name: true, type: true, hidden: true } }),
   ]);
   const meta = new Map<string, Meta>(fields.map((f) => [f.name, { type: f.type, hidden: f.hidden }]));
-  const skipSet = new Set(skip);
+  const skipSet = new Set([...skip, ...RETIRED]);
 
   const show = (name: string): { text: string; href?: string } | null => {
     const m = meta.get(name);

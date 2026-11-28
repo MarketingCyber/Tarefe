@@ -118,8 +118,9 @@ async function evaluate(r: Awaited<ReturnType<typeof prisma.referral.findMany>>[
       waiting ??= { ...withFriend, contractCrmId: id, signedAt, status: "waiting_period", statusNote: new Date(periodEnd).toISOString() };
       continue;
     }
-    // The friend's side is met — now the referrer needs an active contract.
-    const active = referrer.contactId ? (await contractsOf(referrer.contactId)).some((c) => signed(c) && c.state !== 2) : false;
+    // The friend's side is met — now the referrer needs an active contract: an OPEN one (statecode 0). Won (contract
+    // over, commission earned) and lost are both closed, not active (sales team / owner 2026-11-28).
+    const active = referrer.contactId ? (await contractsOf(referrer.contactId)).some((c) => signed(c) && c.state === 0) : false;
     return { ...withFriend, contractCrmId: id, signedAt, status: active ? "due" : "referrer_no_contract" };
   }
   return waiting ?? cancelled ?? { ...withFriend, status: "waiting_contract" };

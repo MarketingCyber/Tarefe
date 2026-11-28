@@ -20,7 +20,7 @@ import { RecordName } from "@/components/crm/RecordName";
 import { CrmFormSections } from "@/components/crm/CrmFormSections";
 /**
  * Contract 360 — one old-CRM contract (Dynamics opportunity) with its key facts and everything filed on it:
- * tickets, the merged history (e-mails, calls, tasks, appointments, notes), points and other records. Read-only
+ * tickets, the merged history (e-mails, calls, tasks, appointments, notes) and other records (points retired, owner 2026-11-28). Read-only
  * until write-back to Dynamics exists; «ویرایش در Dynamics» opens the record there.
  */
 export const dynamic = "force-dynamic";
@@ -54,7 +54,6 @@ export default async function ContractPage({ params, searchParams }: { params: P
   const daysLeft = deadline ? daysUntil(deadline) : null;
 
   const tickets = related.incident ?? [];
-  const points = related.new_points ?? [];
   const historyAll = Object.keys(HISTORY_TYPES)
     .flatMap((t) => related[t] ?? [])
     .sort((a, b) => happenedAt(b) - happenedAt(a));
@@ -132,20 +131,6 @@ export default async function ContractPage({ params, searchParams }: { params: P
           <Panel title={t("تیکت‌های این قرارداد ({n})", { n: tickets.length.toLocaleString(intl) })}>
             <div className="mt-3 space-y-2">{tickets.length ? tickets.map((r) => <TicketCard key={r.crmId} r={r} />) : <Empty />}</div>
           </Panel>
-
-          {points.length > 0 && (
-            <Panel title={t("امتیازها ({n})", { n: points.length.toLocaleString(intl) })}>
-              <ul className="space-y-1.5 text-sm">
-                {points.slice(0, 10).map((p) => (
-                  <li key={p.crmId}>
-                    <Link href={`/ops/old-crm/new_points/${p.crmId}`} className="text-body hover:text-purple-600 hover:underline">
-                      <RecordName entity={"new_points"} data={p.data} />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </Panel>
-          )}
 
           {others.length > 0 && (
             <Panel title={t("سایر سوابق")}>
