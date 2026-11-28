@@ -119,3 +119,17 @@ export async function relatedRecords(crmId: string, limitPerTable = 50) {
   }
   return byTable;
 }
+
+/** Dynamics rich-text fields (description …) as plain text: line breaks kept, tags and common entities removed. */
+export function plainText(v: string): string {
+  if (!/<[a-z][\s\S]*>/i.test(v)) return v.trim();
+  return v
+    .replace(/<br\s*\/?>|<\/(p|div|li)>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\n{2,}/g, "\n")
+    .trim();
+}

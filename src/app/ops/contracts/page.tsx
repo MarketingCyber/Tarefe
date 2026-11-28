@@ -12,7 +12,8 @@ import { EmptyState } from "@/components/feedback/EmptyState";
 import { FilterChip, shown, shownDate, statusFa } from "@/components/crm/customer/OldCrmParts";
 import { CONTRACT_STATUS_FA } from "@/lib/status-labels";
 import { canAccessPipeline } from "@/lib/permissions";
-import { crmUsers } from "@/lib/crm/crm-users";
+import { crmUserOf, crmUsers } from "@/lib/crm/crm-users";
+import { SavedViews } from "@/components/crm/SavedViews";
 
 import { getOpsI18n } from "@/lib/ops-i18n/server";
 /**
@@ -54,11 +55,33 @@ const contractColLabels = (t: (fa: string) => string) => ({
   due: t("مهلت لغو"),
   number: "Vertragsnummer",
   owner: t("مسئول"),
+  created: t("ثبت"),
+  closed: t("تاریخ بستن"),
 });
 
+/** Today's date in Berlin as YYYY-MM-DD (for "today" views). */
+const berlinToday = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
+
+async function contractPresets(t: (fa: string) => string, userId?: string) {
+  const users = await crmUsers();
+  const staff = userId ? await prisma.user.findUnique({ where: { id: userId }, select: { email: true, crmUserId: true } }) : null;
+  const me = staff ? crmUserOf(staff, users) : null;
+  const d = berlinToday();
+  const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
+  return [
+    { name: t("مهلت‌های لغو"), query: "" },
+    { name: t("قراردادهای باز"), query: q({ view: "all", state: "active" }) },
+    { name: t("Angebot داده‌شده"), query: q({ view: "all", step: "Angebot" }) },
+    { name: t("ثبت‌شده امروز"), query: q({ view: "all", f_created: d, t_created: d }) },
+    { name: t("بسته‌شده امروز"), query: q({ view: "all", f_closed: d, t_closed: d }) },
+    ...(me ? [{ name: t("قراردادهای من"), query: q({ view: "all", owner: me.id }) }] : []),
+  ];
+}
+
 const STATE_FILTER: Record<string, { label: string; states: number[] }> = {
-  active: { label: "فعال", states: [0, 1] },
-  ended: { label: "پایان‌یافته", states: [2] },
+  // Sales team 2026-11-28: active = open only; won (commission earned, over) and lost are both ended.
+  active: { label: "فعال", states: [0] },
+  ended: { label: "پایان‌یافته", states: [1, 2] },
 };
 
 export default async function OpsContractsPage({
@@ -111,6 +134,9 @@ export default async function OpsContractsPage({
           {t("قراردادهای سایت")}
         </FilterChip>
       </div>
+
+      {/* Ready-made views like the old CRM's (sales team 2026-11-28), plus each person's own. */}
+      <SavedViews path="/ops/contracts" sp={raw} presets={await contractPresets(t, session?.user?.id)} />
 
       {view !== "site" && (
         <form className="mt-4 flex flex-wrap items-center gap-2 text-sm" role="search">
@@ -166,7 +192,7 @@ async function Deadlines({
   const where = {
     entity: "opportunity",
     deletedAt: null,
-    state: { in: [0, 1] },
+    state: 0, // open contracts only (won / lost are closed)
     dueAt: { gte: new Date(today - 30 * DAY), lt: new Date(today + 91 * DAY) },
     ...(owner ? { ownerId: owner } : {}),
     ...(category ? { data: { path: ["_new_category_value"], equals: category } } : {}),
@@ -333,6 +359,7 @@ async function AllContracts({
               <ColumnHeader table="contracts" col="start" kind="date" label={t("شروع")} />
               <ColumnHeader table="contracts" col="due" kind="date" label={t("مهلت لغو")} />
               <ColumnHeader table="contracts" col="number" label="Vertragsnummer" />
+              <ColumnHeader table="contracts" col="created" kind="date" label={t("ثبت")} />
               <ColumnHeader table="contracts" col="owner" label={t("مسئول")} />
             </tr>
           </thead>
@@ -352,6 +379,7 @@ async function AllContracts({
                 <td className="whitespace-nowrap px-4 py-3 text-xs text-secondary">{shownDate(r.data, "new_startdate", false, intl) ?? "—"}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-xs text-secondary">{shownDate(r.data, "new_datelaqve", false, intl) ?? "—"}</td>
                 <td className="font-latin px-4 py-3 text-xs text-secondary">{shown(r.data, "new_shomareh") ?? "—"}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-xs text-secondary">{shownDate(r.data, "createdon", false, intl) ?? "—"}</td>
                 <td className="px-4 py-3 text-xs text-secondary">{shown(r.data, "ownerid") ?? "—"}</td>
               </tr>
             ))}

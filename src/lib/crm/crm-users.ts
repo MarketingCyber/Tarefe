@@ -24,3 +24,11 @@ export function crmUserOf(staff: { email: string; crmUserId: string | null }, us
   if (staff.crmUserId) return users.find((u) => u.id === staff.crmUserId) ?? null;
   return users.find((u) => u.email === staff.email.toLowerCase()) ?? null;
 }
+
+/** The old-CRM user a staff member works as (picked on /ops/tasks, else matched by e-mail), for «… من» views. */
+export async function myCrmUser(userId: string | undefined) {
+  if (!userId) return null;
+  const { prisma } = await import("@/lib/db");
+  const [staff, users] = await Promise.all([prisma.user.findUnique({ where: { id: userId }, select: { email: true, crmUserId: true } }), crmUsers()]);
+  return staff ? crmUserOf(staff, users) : null;
+}

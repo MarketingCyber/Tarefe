@@ -115,6 +115,7 @@ model User {
   // since they're all User → Task.
   assignedTasks Task[] @relation("TaskAssignee")
   sharedTasks   TaskShare[] @relation("TaskSharedWith")
+  savedViews    SavedView[]
   createdTasks  Task[] @relation("TaskCreatedBy")
   customerTasks Task[] @relation("TaskCustomer")
 
@@ -1025,6 +1026,21 @@ model CrmSyncState {
 
 // Field labels of the old CRM, per table (Dynamics attribute metadata), so /ops/old-crm shows every field under the
 // exact Persian/German label operators know from Dynamics. Refreshed by syncFieldLabels() in lib/dynamics/sync.ts.
+// A staff member's own saved filter view of a CRM list (2026-11-28, like the old CRM's personal views):
+// the list's path and its query string (column filters, sort, the page's own filters).
+model SavedView {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  path      String // e.g. /ops/customers
+  name      String
+  query     String // URL search string without "?"
+  createdAt DateTime @default(now())
+
+  @@index([userId, path])
+  @@map("saved_views")
+}
+
 // A new-CRM task shared with another staff member (2026-11-28). The assignee stays the one responsible.
 model TaskShare {
   taskId    String

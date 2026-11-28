@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Panel } from "@/components/crm/Panel";
 import { prisma } from "@/lib/db";
-import { fieldValue } from "@/lib/dynamics/view";
+import { fieldValue, plainText } from "@/lib/dynamics/view";
 import type { FormTab } from "@/lib/dynamics/sync";
 import { getOpsI18n } from "@/lib/ops-i18n/server";
 
@@ -48,15 +48,7 @@ export async function CrmFormSections({
     }
     const v = fieldValue(data, name, type);
     if (!v) return null;
-    const plain = /<[a-z][\s\S]*>/i.test(v.text)
-      ? v.text
-          .replace(/<br\s*\/?>|<\/(p|div|li)>/gi, "\n")
-          .replace(/<[^>]+>/g, "")
-          .replace(/&nbsp;/g, " ")
-          .replace(/&amp;/g, "&")
-          .replace(/\n{2,}/g, "\n")
-          .trim()
-      : v.text;
+    const plain = plainText(v.text);
     if (!plain) return null;
     const text = type === "Picklist" || type === "State" || type === "Status" ? (tn(plain) ?? plain) : plain;
     const href = v.link ? (v.link.entity === "contact" ? `/ops/customers/${v.link.id}` : v.link.entity === "opportunity" ? `/ops/contracts/${v.link.id}` : v.link.entity === "incident" ? `/ops/tickets/${v.link.id}` : v.link.entity === "lead" ? `/ops/leads/${v.link.id}` : `/ops/old-crm/${v.link.entity}/${v.link.id}`) : undefined;

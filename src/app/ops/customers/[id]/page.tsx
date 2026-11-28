@@ -1,3 +1,4 @@
+import { plainText } from "@/lib/dynamics/view";
 import { Panel } from "@/components/crm/Panel";
 import { notFound, redirect } from "next/navigation";
 import { CrmEditPanel } from "@/components/crm/customer/CrmEditPanel";
@@ -65,14 +66,19 @@ export default async function CustomerDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ docError?: string; history?: string; all?: string }>;
+  searchParams: Promise<{ docError?: string; history?: string; all?: string; tab?: string }>;
 }) {
   const { t, intl } = await getOpsI18n();
   const session = await auth();
   if (!canAccessPipeline(session?.user?.role)) redirect("/ops");
 
   const { id } = await params;
-  const { docError, history, all } = await searchParams;
+  const { docError, history, all, tab: rawTab } = await searchParams;
+  // Tabs like the old CRM's form (sales team 2026-11-28: "everything at once looks complicated"): one part at a time,
+  // or everything («همه», the default).
+  const TABS = ["all", "info", "contracts", "tickets", "history", "site", "side"] as const;
+  const tab = (TABS as readonly string[]).includes(rawTab ?? "") ? (rawTab as (typeof TABS)[number]) : "all";
+  const show = (...t: (typeof TABS)[number][]) => tab === "all" || t.includes(tab);
 
   const customer = await loadCustomer(id);
   if (!customer) notFound();
@@ -82,9 +88,10 @@ export default async function CustomerDetailPage({
   const writes = writeMode();
 
   const contracts = related.opportunity ?? [];
-  // Old CRM: state 2 = ended (lost / cancelled); 0 and 1 count as running, as on /ops/contracts.
-  const activeContracts = contracts.filter((r) => Number(r.data.statecode) !== 2);
-  const inactiveContracts = contracts.filter((r) => Number(r.data.statecode) === 2);
+  // Old CRM (sales team 2026-11-28): only OPEN contracts (statecode 0) are active. Closed as won (1: commission earned,
+  // contract over) and closed as lost (2) are both inactive.
+  const activeContracts = contracts.filter((r) => Number(r.data.statecode) === 0);
+  const inactiveContracts = contracts.filter((r) => Number(r.data.statecode) !== 0);
   const activeSite = account?.contracts.filter((ct) => ct.status !== "CANCELLED") ?? [];
   const inactiveSite = account?.contracts.filter((ct) => ct.status === "CANCELLED") ?? [];
   const tickets = related.incident ?? [];
@@ -124,7 +131,11 @@ export default async function CustomerDetailPage({
   ]
     .filter(Boolean)
     .join(t("، "));
-  const iban = typeof c.new_iban === "string" && c.new_iban.trim() ? `${c.new_iban.trim().slice(0, 4)} •••• ${c.new_iban.trim().slice(-4)}` : null;
+  // Full IBAN in groups of four, as the old CRM shows it (sales team 2026-11-28: staff need the whole number).
+  const iban = typeof c.new_iban === "string" && c.new_iban.trim() ? c.new_iban.replace(/\s+/g, "").toUpperCase().replace(/(.{4})(?=.)/g, "$1 ") : null;
+  const bic = typeof c.new_bic === "string" && c.new_bic.trim() ? c.new_bic.trim().toUpperCase() : null;
+  // «توضیحات» — staff notes about the person («مشتری حساس» …): read first, so at the top next to the details.
+  const description = typeof c.description === "string" ? plainText(c.description) : "";
   const services = SERVICE_FLAGS.filter(([f]) => c[f] === true || c[f] === 1);
   const totalPoints = typeof c.new_total_point_rollup === "number" ? c.new_total_point_rollup : null;
 
@@ -132,7 +143,8 @@ export default async function CustomerDetailPage({
     <div className="container-page py-8">
       <BackLink fallback="/ops/customers" />
 
-      <div className="rounded-2xl border border-border bg-white p-4">
+      <div className={`grid items-start gap-4 ${description ? "@3xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : ""}`}>
+      <div className="rounded-2xl border border-border bg-white p-4 shadow-[var(--shadow-card)]">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -153,6 +165,9 @@ export default async function CustomerDetailPage({
               <Link href={`/ops/old-crm/contact/${contact.crmId}`} className="press rounded-full border border-border-strong px-3 py-1.5 text-xs font-medium text-purple-900 hover:border-purple-600">
                 {t("فرم کامل در CRM قدیم")}
               </Link>
+              <Link href={`/ops/old-crm/contact/${contact.crmId}/history`} className="press rounded-full border border-border-strong px-3 py-1.5 text-xs font-medium text-purple-900 hover:border-purple-600">
+                {t("تاریخچه تغییرات")}
+              </Link>
               <a
                 href={DYNAMICS_RECORD("contact", contact.crmId)}
                 target="_blank"
@@ -172,6 +187,7 @@ export default async function CustomerDetailPage({
               // Old-CRM fields come from its own form below (CrmFormSections); here only the site account and the masked IBAN.
               [t("معرفی‌شده با کد"), account?.referredByCode ?? null],
               ["IBAN", iban],
+              ["BIC", bic],
               [t("عضویت سایت"), account ? account.createdAt.toLocaleDateString(intl, { calendar: "gregory" }) : null],
               [t("زبان سایت"), account ? account.locale.toUpperCase() : null],
             ] as [string, string | null][]
@@ -180,7 +196,9 @@ export default async function CustomerDetailPage({
             .map(([label, value]) => (
               <div key={label} className="flex gap-2">
                 <dt className="text-secondary">{label}:</dt>
-                <dd className={label === "IBAN" ? "font-latin text-body" : "text-body"}>{value}</dd>
+                <dd className={label === "IBAN" || label === "BIC" ? "font-latin select-all whitespace-nowrap font-semibold tracking-wide text-body" : "text-body"} dir={label === "IBAN" || label === "BIC" ? "ltr" : undefined}>
+                  {value}
+                </dd>
               </div>
             ))}
         </dl>
@@ -202,21 +220,49 @@ export default async function CustomerDetailPage({
           </div>
         )}
       </div>
+      {description && (
+        <section className="rounded-2xl border border-warning/30 bg-warning-bg p-4">
+          <h2 className="text-[15px] font-bold text-warning">{t("توضیحات")}</h2>
+          <p className="mt-2 max-h-56 overflow-y-auto whitespace-pre-line text-sm leading-relaxed text-body">
+            <bdi>{description}</bdi>
+          </p>
+        </section>
+      )}
+      </div>
 
-      {contact && (
+      <nav className="mt-4 flex flex-wrap gap-1.5" aria-label={t("بخش‌های پروفایل")}>
+        {(
+          [
+            ["all", t("همه")],
+            ...(contact ? ([["info", t("اطلاعات")]] as const) : []),
+            ["contracts", t("قراردادها ({n})", { n: (contracts.length + (account?.contracts.length ?? 0)).toLocaleString(intl) })],
+            ["tickets", t("تیکت‌ها ({n})", { n: (tickets.length + (account?.serviceRequests.length ?? 0)).toLocaleString(intl) })],
+            ...(contact ? ([["history", t("تاریخچه ({n})", { n: historyAll.length.toLocaleString(intl) })]] as const) : []),
+            ...(account ? ([["site", t("سایت و اپ")]] as const) : []),
+            ["side", t("تسک‌ها و سایر سوابق")],
+          ] as [string, string][]
+        ).map(([key, label]) => (
+          <FilterChip key={key} href={key === "all" ? self : `${self}?tab=${key}`} active={tab === key}>
+            {label}
+          </FilterChip>
+        ))}
+      </nav>
+
+      {contact && show("info") && (
         <div className="mt-4">
-          {/* The old CRM's customer form: same sections, order and labels (owner 2026-11-28); IBAN / BIC stay masked above. */}
+          {/* The old CRM's customer form: same sections, order and labels (owner 2026-11-28); IBAN, BIC and description are in the header. */}
           <CrmFormSections
             entity="contact"
             data={c}
-            skip={["fullname", "emailaddress1", "mobilephone", "telephone1", "new_strasse", "new_hausnummer", "new_plz", "new_stadt", "new_iban", "new_bic", ...SERVICE_FLAGS.map(([f]) => f), "new_re_hr_hp", "new_en_tel_ensurance"]}
+            skip={["fullname", "emailaddress1", "mobilephone", "telephone1", "new_strasse", "new_hausnummer", "new_plz", "new_stadt", "new_iban", "new_bic", "description", ...SERVICE_FLAGS.map(([f]) => f), "new_re_hr_hp", "new_en_tel_ensurance"]}
           />
         </div>
       )}
 
-      <div className="mt-4 grid gap-4 @3xl:grid-cols-3">
-        <div className="space-y-4 @3xl:col-span-2">
+      <div className={`mt-4 grid gap-4 ${tab === "all" ? "@3xl:grid-cols-3" : ""}`}>
+        <div className={`space-y-4 ${tab === "all" ? "@3xl:col-span-2" : ""} ${tab === "side" || tab === "info" ? "hidden" : ""}`}>
           {/* Active and inactive contracts as two lists, like the old CRM's customer form (staff feedback 2026-11-18). */}
+          {show("contracts") && (
           <Section title={t("قراردادهای فعال ({n})", { n: activeContracts.length + activeSite.length })}>
             {activeContracts.length + activeSite.length === 0 ? (
               <Empty />
@@ -231,9 +277,10 @@ export default async function CustomerDetailPage({
               </div>
             )}
           </Section>
+          )}
 
-          {inactiveContracts.length + inactiveSite.length > 0 && (
-            <details className="group rounded-2xl border border-border bg-white p-4">
+          {show("contracts") && inactiveContracts.length + inactiveSite.length > 0 && (
+            <details open={tab === "contracts"} className="group rounded-2xl border border-border bg-white p-4">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
                 <h2 className="text-sm font-bold text-purple-900">{t("قراردادهای غیرفعال ({n})", { n: inactiveContracts.length + inactiveSite.length })}</h2>
                 <span className="text-xs font-medium text-secondary group-open:hidden">{t("نمایش")}</span>
@@ -250,6 +297,7 @@ export default async function CustomerDetailPage({
             </details>
           )}
 
+          {show("tickets") && (
           <Section title={t("تیکت‌ها ({n})", { n: tickets.length + (account?.serviceRequests.length ?? 0) })}>
             {tickets.length + (account?.serviceRequests.length ?? 0) === 0 ? (
               <Empty />
@@ -282,8 +330,9 @@ export default async function CustomerDetailPage({
               </div>
             )}
           </Section>
+          )}
 
-          {contact && (
+          {contact && show("history") && (
             <Section title={t("تاریخچه ({n})", { n: historyAll.length })} note={t("ایمیل‌ها، تماس‌ها، تسک‌ها، قرارها و یادداشت‌های CRM قدیم — هم آن‌هایی که روی خود مشتری ثبت شده‌اند و هم روی قراردادها و تیکت‌هایش.")}>
               {writes !== "off" && (
                 <div className="mb-4">
@@ -291,13 +340,13 @@ export default async function CustomerDetailPage({
                 </div>
               )}
               <div className="mb-4 flex flex-wrap gap-1.5">
-                <FilterChip href={self} active={!history}>
+                <FilterChip href={tab === "history" ? `${self}?tab=history` : self} active={!history}>
                   {t("همه")}
                 </FilterChip>
                 {Object.entries(HISTORY_TYPES).map(([type, ht]) => {
                   const n = (related[type] ?? []).length;
                   return n ? (
-                    <FilterChip key={type} href={`${self}?history=${type}`} active={history === type}>
+                    <FilterChip key={type} href={`${self}?history=${type}${tab === "history" ? "&tab=history" : ""}`} active={history === type}>
                       {t(ht.label)} ({n.toLocaleString(intl)})
                     </FilterChip>
                   ) : null;
@@ -306,21 +355,21 @@ export default async function CustomerDetailPage({
               {historyShown.length === 0 ? (
                 <Empty />
               ) : (
-                <ol className="relative before:absolute before:inset-y-1 before:start-3.5 before:w-px before:bg-border">
+                <ol className="space-y-2.5">
                   {historyShown.map((r) => (
                     <HistoryItem key={`${r.entity}:${r.crmId}`} r={r} customerId={contact.crmId} />
                   ))}
                 </ol>
               )}
               {!all && historyFiltered.length > HISTORY_PAGE && (
-                <Link href={`${self}?${history ? `history=${history}&` : ""}all=1`} className="mt-4 inline-block text-sm font-medium text-purple-600 hover:underline">
+                <Link href={`${self}?${history ? `history=${history}&` : ""}${tab === "history" ? "tab=history&" : ""}all=1`} className="mt-4 inline-block text-sm font-medium text-purple-600 hover:underline">
                   {t("نمایش همه ({n})", { n: historyFiltered.length.toLocaleString(intl) })}
                 </Link>
               )}
             </Section>
           )}
 
-          {account && (
+          {account && show("site") && (
             <Section title={t("درخواست‌ها ({n})", { n: account.applications.length })}>
               <form action={createApplication} className="mb-4 grid gap-2 rounded-xl border border-dashed border-border-strong p-3 sm:grid-cols-[1fr_1fr_1fr_auto_auto]">
                 <input type="hidden" name="customerId" value={account.id} />
@@ -353,7 +402,7 @@ export default async function CustomerDetailPage({
             </Section>
           )}
 
-          {account && (
+          {account && show("site") && (
             <Section title={t("مدارک ({n})", { n: account.documents.length })}>
               {docError && (
                 <p role="alert" className="mb-3 rounded-lg bg-danger-bg px-3 py-2 text-xs font-medium text-danger">
@@ -412,7 +461,7 @@ export default async function CustomerDetailPage({
             </Section>
           )}
 
-          {relatedLeads.length > 0 && (
+          {relatedLeads.length > 0 && show("site") && (
             <Section title={t("سرنخ‌های سایت ({n})", { n: relatedLeads.length })} note={t("بر اساس ایمیل تطبیق داده شده‌اند.")}>
               <div className="space-y-2">
                 {relatedLeads.map((l) => (
@@ -428,7 +477,7 @@ export default async function CustomerDetailPage({
           )}
         </div>
 
-        <div className="space-y-6">
+        <div className={`space-y-6 ${show("side") ? "" : "hidden"}`}>
           <Panel title={t("تسک‌ها")}>
             {account && (
               <>
@@ -526,7 +575,7 @@ export default async function CustomerDetailPage({
         </div>
       </div>
 
-      {contact && (
+      {contact && show("info") && (
         <div className="mt-6">
           <CrmEditPanel entity="contact" id={contact.crmId} data={c} state={null} returnPath={self} folded />
         </div>

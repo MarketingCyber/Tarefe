@@ -155,25 +155,35 @@ export async function HistoryItem({ r, customerId }: { r: CrmRow; customerId: st
   const aboutId = (d._regardingobjectid_value ?? d._objectid_value) as string | undefined;
   const about = aboutId && aboutId.toLowerCase() !== customerId.toLowerCase() ? (shown(d, "regardingobjectid") ?? shown(d, "objectid")) : null;
   const when = shownDate(d, typeof d.actualend === "string" ? "actualend" : "createdon", true);
+  const who = shown(d, "ownerid") ?? shown(d, "createdby");
+  // Sales team 2026-11-28 (old CRM's timeline reads better): each entry its own card, the person's initials as an avatar,
+  // name + type + time on one line, the title and the text in readable sizes, room between entries.
   return (
-    <li className="relative flex gap-3 pb-5 last:pb-0">
-      <span className="relative z-10 flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-white text-purple-600">
-        <Icon size={14} weight="bold" />
+    <li className="flex gap-3 rounded-xl border border-border bg-white p-3 transition-colors hover:border-border-strong">
+      <span
+        className="flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+        style={{ backgroundColor: avatarColor(who ?? "?") }}
+        aria-hidden
+      >
+        {initials(who)}
       </span>
       <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-        <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-secondary">
-          <span className="font-medium text-purple-900">{tn(type?.label)}</span>
-          {shown(d, "directioncode") && <span>{tn(statusFa(shown(d, "directioncode")))}</span>}
-          {r.entity === "task" && tn(shown(d, "statecode")) && <span>{tn(statusFa(shown(d, "statecode")))}</span>}
-          <span>{when}</span>
-          {(shown(d, "ownerid") ?? shown(d, "createdby")) && <span>· {shown(d, "ownerid") ?? shown(d, "createdby")}</span>}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          {who && <span className="font-semibold text-purple-900">{who}</span>}
+          <span className="inline-flex items-center gap-1 rounded-full bg-tint px-2 py-0.5 font-medium text-purple-900">
+            <Icon size={12} weight="bold" aria-hidden />
+            {tn(type?.label)}
+          </span>
+          {shown(d, "directioncode") && <span className="text-secondary">{tn(statusFa(shown(d, "directioncode")))}</span>}
+          {r.entity === "task" && tn(shown(d, "statecode")) && <span className="text-secondary">{tn(statusFa(shown(d, "statecode")))}</span>}
+          <span className="ms-auto whitespace-nowrap text-secondary">{when}</span>
         </div>
-        <Link href={recordHref(r)} className="mt-0.5 block text-sm font-medium text-body hover:text-purple-600 hover:underline">
+        <Link href={recordHref(r)} className="mt-1.5 block text-sm font-semibold text-body hover:text-purple-600 hover:underline">
           {title}
         </Link>
-        {about && <p className="text-xs text-secondary">{t("درباره:")} {about}</p>}
+        {about && <p className="mt-0.5 text-xs text-secondary">{t("درباره:")} {about}</p>}
         {body && (
-          <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-secondary">
+          <p className="mt-1.5 line-clamp-4 whitespace-pre-line text-[13px] leading-relaxed text-body">
             <Linkified text={body} />
           </p>
         )}
@@ -182,7 +192,7 @@ export async function HistoryItem({ r, customerId }: { r: CrmRow; customerId: st
             href={`/api/crm-files/${r.crmId}`}
             target="_blank"
             rel="noreferrer"
-            className="mt-1 inline-flex items-center gap-1 rounded-full border border-border-strong px-2.5 py-1 text-xs font-medium text-purple-900 hover:border-purple-600"
+            className="mt-2 inline-flex items-center gap-1 rounded-full border border-border-strong px-2.5 py-1 text-xs font-medium text-purple-900 hover:border-purple-600"
           >
             <Paperclip size={12} /> <span className="font-latin">{String(d.filename ?? t("فایل"))}</span>
           </a>
@@ -190,6 +200,21 @@ export async function HistoryItem({ r, customerId }: { r: CrmRow; customerId: st
       </div>
     </li>
   );
+}
+
+/** Up to two initials of a person's name (Latin or Persian). */
+function initials(name: string | null) {
+  if (!name) return "?";
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?";
+}
+
+/** A steady colour per person, so the same colleague always has the same avatar. */
+function avatarColor(name: string) {
+  const palette = ["#3a6491", "#2f7d6d", "#8a5a9e", "#b0663a", "#4f6b2f", "#a04a5f", "#5b5fa8", "#6b6b6b"];
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return palette[h % palette.length];
 }
 
 /** A filter link styled as a chip (history type, contract view …). */

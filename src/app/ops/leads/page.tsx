@@ -1,3 +1,5 @@
+import { SavedViews } from "@/components/crm/SavedViews";
+import { myCrmUser } from "@/lib/crm/crm-users";
 import { memoryTable } from "@/lib/crm/table-query";
 import { touches } from "@/components/crm/LeadAttribution";
 import { Prisma } from "@prisma/client";
@@ -106,6 +108,21 @@ export default async function OpsLeadsPage({
           </Link>
         )}
       </div>
+      {source === "crm" && (
+        <SavedViews
+          path="/ops/leads"
+          sp={raw}
+          presets={await (async () => {
+            const me = await myCrmUser(session?.user?.id);
+            return [
+              { name: t("همه سرنخ‌ها"), query: "" },
+              { name: t("سرنخ‌های باز"), query: "result=open" },
+              { name: t("تبدیل به قرارداد"), query: "result=converted" },
+              ...(me ? [{ name: t("سرنخ‌های باز من"), query: new URLSearchParams({ result: "open", owner: me.id }).toString() }] : []),
+            ];
+          })()}
+        />
+      )}
       {source === "crm" ? <CrmLeads sp={sp} rawSp={raw} marketing={marketing} table={readTable("leads", raw)} /> : <SiteLeads marketing={marketing} sp={raw} />}
     </div>
   );

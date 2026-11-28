@@ -1,3 +1,5 @@
+import { SavedViews } from "@/components/crm/SavedViews";
+import { myCrmUser } from "@/lib/crm/crm-users";
 import { memoryTable } from "@/lib/crm/table-query";
 import { Prisma } from "@prisma/client";
 import { ColumnFilterChips, ColumnHeader } from "@/components/crm/ColumnMenu";
@@ -81,6 +83,20 @@ export default async function OpsTicketsPage({
           {t("تیکت‌های سایت و اپ")}
         </FilterChip>
       </div>
+      {source === "crm" && (
+        <SavedViews
+          path="/ops/tickets"
+          sp={raw}
+          presets={await (async () => {
+            const me = await myCrmUser(session?.user?.id);
+            return [
+              { name: t("همه تیکت‌ها"), query: "" },
+              { name: t("تیکت‌های باز"), query: "state=open" },
+              ...(me ? [{ name: t("تیکت‌های من"), query: new URLSearchParams({ owner: me.id }).toString() }, { name: t("تیکت‌های باز من"), query: new URLSearchParams({ state: "open", owner: me.id }).toString() }] : []),
+            ];
+          })()}
+        />
+      )}
       {source === "crm" ? <CrmTickets sp={sp} table={readTable("tickets", raw)} /> : <SiteTickets sp={raw} />}
     </div>
   );

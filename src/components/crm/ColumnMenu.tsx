@@ -112,6 +112,7 @@ export function ColumnHeaderInline({ table, col, label, kind = "text", ns = "", 
               table={table}
               col={col}
               given={values}
+              query={sp.toString()}
               initial={sp.getAll(k.v)}
               initialText={sp.get(k.c) ?? ""}
               onApply={(picked, text) => go((p) => (clearCol(p), picked.forEach((v) => p.append(k.v, v)), !picked.length && text && p.set(k.c, text)))}
@@ -187,6 +188,7 @@ function ValueFilter({
   table,
   col,
   given,
+  query,
   initial,
   initialText,
   onApply,
@@ -195,6 +197,7 @@ function ValueFilter({
   table?: string;
   col: string;
   given?: Value[];
+  query: string;
   initial: string[];
   initialText: string;
   onApply: (values: string[], text: string) => void;
@@ -211,12 +214,12 @@ function ValueFilter({
   useEffect(() => {
     if (given || !table) return;
     let live = true;
-    const id = setTimeout(() => columnValues(table, col, search).then((v) => live && setValues(v)), search ? 250 : 0);
+    const id = setTimeout(() => columnValues(table, col, search, query).then((v) => live && setValues(v)), search ? 250 : 0);
     return () => {
       live = false;
       clearTimeout(id);
     };
-  }, [given, table, col, search]);
+  }, [given, table, col, search, query]);
 
   const allShown = !!values?.length && values.every((v) => picked.has(v.v));
   const toggle = (v: string) =>

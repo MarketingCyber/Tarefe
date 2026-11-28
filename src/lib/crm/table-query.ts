@@ -48,6 +48,8 @@ export const TABLES = {
       start: D("new_startdate"),
       end: D("new_dateend"),
       due: D("new_datelaqve"),
+      created: D("createdon"),
+      closed: D("actualclosedate"),
       number: T(txt("new_shomareh")),
       owner: T(txt("ownerid")),
     },
@@ -188,15 +190,19 @@ async function countOnly(conds: Prisma.Sql[]) {
 }
 
 /** The distinct values of a column (for the checklist), most frequent first, optionally only those containing `search`. */
-export async function columnValuesFor(table: TableId, col: string, search: string): Promise<{ v: string; n: number }[]> {
+export async function columnValuesFor(table: TableId, col: string, search: string, current?: Search): Promise<{ v: string; n: number }[]> {
   const spec: TableSpec = TABLES[table];
   const c = spec.cols[col];
   if (!c || c.kind !== "text") return [];
   const e = Prisma.raw(c.expr);
   const s = search.trim();
+  // Counts follow the other columns' filters, as in Excel (e.g. "registered today" → contracts per colleague today).
+  const others = current ? readTable(table, current).filters.filter((f) => f.col !== col) : [];
+  const extra = others.map((f) => Prisma.sql`AND ${filterSql(table, f)}`);
   const rows = await prisma.$queryRaw<{ v: string | null; n: bigint }[]>`
     SELECT ${e} AS v, count(*) AS n FROM crm_records r
     WHERE r.entity = ANY(${entities(spec)}::text[]) AND r."deletedAt" IS NULL ${s ? Prisma.sql`AND ${e} ILIKE ${`%${escLike(s)}%`}` : Prisma.empty}
+    ${extra.length ? Prisma.join(extra, " ") : Prisma.empty}
     GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 300`;
   return rows.map((r) => ({ v: r.v && r.v.trim() ? r.v : BLANK, n: Number(r.n) }));
 }
@@ -283,4 +289,12 @@ export function memoryTable<R>(sp: Search, cols: Record<string, MemCol<R>>, rows
     });
   }
   return { rows: out, values, params, filtered, sorted: !!sort, total: out.length };
+}
+
+/** Customers with / without an open contract (old CRM's "active customers" / "deactivated" views). */
+export function customerStateSql(state: string | undefined): Prisma.Sql | undefined {
+  const open = Prisma.sql`EXISTS (SELECT 1 FROM crm_records o WHERE o.entity = 'opportunity' AND o."deletedAt" IS NULL AND o.state = 0 AND o.refs @> ARRAY[lower(r."crmId")])`;
+  if (state === "active") return open;
+  if (state === "inactive") return Prisma.sql`NOT ${open}`;
+  return undefined;
 }

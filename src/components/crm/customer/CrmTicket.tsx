@@ -84,6 +84,12 @@ export async function CrmTicket({ id, history }: { id: string; history?: string 
             <Link href={`/ops/old-crm/incident/${record.crmId}`} className="press rounded-full border border-border-strong px-3 py-1.5 text-xs font-medium text-purple-900 hover:border-purple-600">
               {t("فرم کامل در CRM قدیم")}
             </Link>
+            <Link
+              href={`/ops/old-crm/incident/${record.crmId}/history`}
+              className="press rounded-full border border-border-strong px-3 py-1.5 text-xs font-medium text-purple-900 hover:border-purple-600"
+            >
+              {t("تاریخچه تغییرات")}
+            </Link>
             <a
               href={DYNAMICS_RECORD(record.crmId)}
               target="_blank"
@@ -148,7 +154,7 @@ export async function CrmTicket({ id, history }: { id: string; history?: string 
               </div>
             )}
             {historyShown.length ? (
-              <ol className="relative">
+              <ol className="space-y-2.5">
                 {historyShown.map((r) => (
                   <HistoryItem key={`${r.entity}:${r.crmId}`} r={r} customerId={record.crmId} />
                 ))}

@@ -67,7 +67,7 @@ export async function MyCrmWork({ userId }: { userId: string }) {
     state: 0,
     OR: [{ ownerId: me.id }, ...(sharedWithMe.length ? [{ crmId: { in: sharedWithMe } }] : [])],
   };
-  const deadlineWhere = { ...mine, entity: "opportunity", state: { in: [0, 1] }, dueAt: { gte: new Date(today - 30 * DAY), lt: new Date(today + 15 * DAY) } };
+  const deadlineWhere = { ...mine, entity: "opportunity", state: 0, dueAt: { gte: new Date(today - 30 * DAY), lt: new Date(today + 15 * DAY) } };
   const followUpWhere = { ...mine, entity: "incident", dueAt: { gte: new Date(today - 60 * DAY), lt: new Date(today + 8 * DAY) } };
   const leadWhere = { ...mine, entity: "lead", state: 0 };
   const select = { entity: true, crmId: true, data: true, dueAt: true };

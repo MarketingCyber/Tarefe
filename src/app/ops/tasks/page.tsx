@@ -1,3 +1,4 @@
+import { SavedViews } from "@/components/crm/SavedViews";
 import { Prisma } from "@prisma/client";
 import { ColumnFilterChips, ColumnHeader } from "@/components/crm/ColumnMenu";
 import { crmList, readTable, withTable, type TableState } from "@/lib/crm/table-query";
@@ -68,6 +69,19 @@ export default async function TasksPage({
         </div>
       )}
 
+      {source === "crm" && (
+        <SavedViews
+          path="/ops/tasks"
+          sp={raw}
+          presets={[
+            { name: t("کارهای من"), query: "" },
+            { name: t("کارهای عقب‌افتاده من"), query: "due=overdue" },
+            { name: t("امروز من"), query: "due=today" },
+            { name: t("همه کارکنان"), query: "owner=all" },
+            { name: t("عقب‌افتاده‌های تیم"), query: "owner=all&due=overdue" },
+          ]}
+        />
+      )}
       {source === "crm" ? <CrmTasks userId={session.user.id} sp={sp} table={readTable("tasks", raw)} /> : <SiteTasks userId={session.user.id} scope={sp.scope ?? "mine"} status={sp.status ?? "open"} />}
     </div>
   );

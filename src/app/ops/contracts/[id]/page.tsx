@@ -94,6 +94,9 @@ export default async function ContractPage({ params, searchParams }: { params: P
             <Link href={`/ops/old-crm/opportunity/${contract.crmId}`} className="press rounded-full border border-border-strong px-3 py-1.5 text-xs font-medium text-purple-900 hover:border-purple-600">
               {t("فرم کامل در CRM قدیم")}
             </Link>
+            <Link href={`/ops/old-crm/opportunity/${contract.crmId}/history`} className="press rounded-full border border-border-strong px-3 py-1.5 text-xs font-medium text-purple-900 hover:border-purple-600">
+              {t("تاریخچه تغییرات")}
+            </Link>
             <a
               href={DYNAMICS_RECORD(contract.crmId)}
               target="_blank"
@@ -193,7 +196,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
             })}
           </div>
           {historyShown.length ? (
-            <ol className="relative">
+            <ol className="space-y-2.5">
               {historyShown.map((r) => (
                 <HistoryItem key={`${r.entity}:${r.crmId}`} r={r} customerId={contract.crmId} />
               ))}

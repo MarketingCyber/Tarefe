@@ -10,7 +10,9 @@ import { canAccessPipeline } from "@/lib/permissions";
 import { emailKey, personKeys, phoneKey } from "@/lib/dynamics/identity";
 import { shown } from "@/components/crm/customer/OldCrmParts";
 import { ColumnFilterChips, ColumnHeader, ColumnHeaderInline } from "@/components/crm/ColumnMenu";
-import { crmList, readTable, withTable } from "@/lib/crm/table-query";
+import { crmList, customerStateSql, readTable, withTable } from "@/lib/crm/table-query";
+import { SavedViews } from "@/components/crm/SavedViews";
+import { crmUserOf, crmUsers } from "@/lib/crm/crm-users";
 import { Prisma } from "@prisma/client";
 
 import { getOpsI18n } from "@/lib/ops-i18n/server";
@@ -28,6 +30,7 @@ type ContactRow = { crmId: string; data: Record<string, unknown> };
 export default async function OpsCustomersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { t, intl } = await getOpsI18n();
   const session = await auth();
+  const myName = session?.user?.id ? await myCrmName(session.user.id) : null;
   if (!canAccessPipeline(session?.user?.role)) redirect("/ops");
 
   const sp = await searchParams;
@@ -35,6 +38,8 @@ export default async function OpsCustomersPage({ searchParams }: { searchParams:
   const rawPage = typeof sp.page === "string" ? sp.page : undefined;
   const q = rawQ?.trim() ?? "";
   const table = readTable("customers", sp);
+  // «فعال» = has an open contract, «غیرفعال» = none (old CRM's customer views; open = statecode 0, sales team 2026-11-28).
+  const cstate = sp.cstate === "active" || sp.cstate === "inactive" ? sp.cstate : undefined;
   const page = Math.max(1, Number(rawPage) || 1);
   const keys = [emailKey(q), phoneKey(q)].filter((k): k is string => !!k);
 
@@ -42,7 +47,7 @@ export default async function OpsCustomersPage({ searchParams }: { searchParams:
   // the column menus' filters and sort.
   const search = q ? Prisma.sql`(r.refs && ${keys}::text[] OR r.data::text ILIKE ${`%${q.replace(/[%_\\]/g, "\\$&")}%`})` : undefined;
   const [{ rows: found, total: matching }, totalContacts] = await Promise.all([
-    crmList(table, { sql: search }, page, PAGE),
+    crmList(table, { sql: [search, customerStateSql(cstate)].filter((x): x is Prisma.Sql => !!x).reduce<Prisma.Sql | undefined>((a, b) => (a ? Prisma.sql`${a} AND ${b}` : b), undefined) }, page, PAGE),
     prisma.crmRecord.count({ where: { entity: "contact", deletedAt: null } }),
   ]);
   const contacts: ContactRow[] = found;
@@ -91,7 +96,7 @@ export default async function OpsCustomersPage({ searchParams }: { searchParams:
   const siteOnly = siteTable.rows.slice(0, PAGE);
   const contactHasAccount = (c: ContactRow) => personKeys(c.data).some((k) => allUserKeys.includes(k));
 
-  const pageHref = (p: number) => `/ops/customers?${withTable(table, new URLSearchParams({ ...(q ? { q } : {}), ...(p > 1 ? { page: String(p) } : {}) }))}`;
+  const pageHref = (p: number) => `/ops/customers?${withTable(table, new URLSearchParams({ ...(q ? { q } : {}), ...(cstate ? { cstate } : {}), ...(p > 1 ? { page: String(p) } : {}) }))}`;
   const colLabels = { name: t("نام"), no: t("شماره مشتری"), email: t("ایمیل"), phone: t("تلفن"), city: t("شهر"), owner: t("مسئول") };
 
   return (
@@ -113,11 +118,22 @@ export default async function OpsCustomersPage({ searchParams }: { searchParams:
         {table.params.map(([k, v], i) => (
           <input key={`${k}-${i}`} type="hidden" name={k} value={v} />
         ))}
+        {cstate && <input type="hidden" name="cstate" value={cstate} />}
         <button type="submit" className="press rounded-full bg-purple-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-purple-900">
           {t("جستجو")}
         </button>
       </form>
 
+      <SavedViews
+        path="/ops/customers"
+        sp={sp}
+        presets={[
+          { name: t("همه مشتریان"), query: "" },
+          { name: t("مشتریان فعال"), query: "cstate=active" },
+          { name: t("بدون قرارداد جاری"), query: "cstate=inactive" },
+          ...(myName ? [{ name: t("مشتریان من"), query: new URLSearchParams({ v_owner: myName }).toString() }] : []),
+        ]}
+      />
       <ColumnFilterChips labels={colLabels} />
       {(q || table.filters.length > 0) && <p className="mt-3 text-xs text-secondary">{t("{n} مشتری", { n: matching.toLocaleString(intl) })}</p>}
 
@@ -234,4 +250,10 @@ export default async function OpsCustomersPage({ searchParams }: { searchParams:
       )}
     </div>
   );
+}
+
+/** The staff member's name in the old CRM (for «… من» views), from their linked Dynamics user. */
+async function myCrmName(userId: string) {
+  const [staff, users] = await Promise.all([prisma.user.findUnique({ where: { id: userId }, select: { email: true, crmUserId: true } }), crmUsers()]);
+  return staff ? (crmUserOf(staff, users)?.name ?? null) : null;
 }
