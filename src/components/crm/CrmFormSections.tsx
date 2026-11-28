@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Panel } from "@/components/crm/Panel";
 import { prisma } from "@/lib/db";
 import { fieldValue } from "@/lib/dynamics/view";
 import type { FormTab } from "@/lib/dynamics/sync";
@@ -80,22 +81,32 @@ export async function CrmFormSections({
     .filter((s) => s.rows.length);
 
   if (!blocks.length) return null;
+  // Hierarchy (owner feedback 2026-11-28, "everything cramped, sections not distinguishable"): the old CRM's sections
+  // are separate blocks with a purple-marked heading and a hairline, fields in two columns with room between them,
+  // label small and grey above a larger, darker value. Wide pages flow the blocks into 2–3 columns.
   return (
-    <section className="@container rounded-2xl border border-border bg-white p-4">
-      {title && <h2 className="mb-2 text-sm font-bold text-purple-900">{title}</h2>}
-      <div className="gap-x-6 @xl:columns-2 @4xl:columns-3">
+    <Panel title={title ?? t("اطلاعات CRM قدیم")} bodyClassName="@container px-4 py-4">
+      <div className="gap-x-8 @xl:columns-2 @4xl:columns-3 [column-rule:1px_solid_var(--color-border)]">
         {blocks.map((b, i) => (
-          <div key={`${b.label}-${i}`} className="mb-3 break-inside-avoid">
-            {b.label && <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-secondary">{tn(b.label)}</h3>}
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+          <div key={`${b.label}-${i}`} className="mb-6 break-inside-avoid last:mb-0">
+            {b.label && (
+              <h3 className="mb-3 flex items-center gap-2 border-b border-border pb-1.5 text-[13px] font-bold text-purple-900">
+                <span className="h-3.5 w-1 shrink-0 rounded-full bg-purple-600" aria-hidden />
+                {tn(b.label)}
+              </h3>
+            )}
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
               {b.rows.map((r) => (
                 <div key={r.name} className={`min-w-0 ${r.value!.text.length > 40 ? "col-span-2" : ""}`}>
-                  <dt className="truncate text-[11px] text-secondary" title={r.label}>
+                  <dt className="truncate text-xs text-secondary" title={r.label}>
                     {tn(r.label)}
                   </dt>
-                  <dd className={`text-sm font-medium text-body break-words ${r.value!.text.length > 60 ? "line-clamp-4 whitespace-pre-line" : ""}`} title={r.value!.text.length > 60 ? r.value!.text : undefined}>
+                  <dd
+                    className={`mt-0.5 text-sm font-semibold text-body break-words ${r.value!.text.length > 60 ? "line-clamp-4 whitespace-pre-line font-medium" : ""}`}
+                    title={r.value!.text.length > 60 ? r.value!.text : undefined}
+                  >
                     {r.value!.href ? (
-                      <Link href={r.value!.href} className="text-purple-900 hover:text-purple-600 hover:underline">
+                      <Link href={r.value!.href} className="text-purple-600 hover:underline">
                         <bdi>{r.value!.text}</bdi>
                       </Link>
                     ) : (
@@ -108,6 +119,6 @@ export async function CrmFormSections({
           </div>
         ))}
       </div>
-    </section>
+    </Panel>
   );
 }

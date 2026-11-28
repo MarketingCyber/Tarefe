@@ -1,3 +1,4 @@
+import { Panel } from "@/components/crm/Panel";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -157,17 +158,15 @@ export default async function LeadDetailPage({ params, searchParams }: { params:
             </div>
           </div>
 
-          <div className="mt-6 rounded-2xl border border-border bg-white p-6">
-            <h2 className="mb-4 text-sm font-bold text-purple-900">{t("تسک‌ها")}</h2>
+          <Panel title={t("تسک‌ها")} className="mt-6">
             <div className="mb-4">
               <QuickAddTask returnPath={`/ops/leads/${lead.id}`} leadId={lead.id} />
             </div>
             <TaskList tasks={lead.tasks} returnPath={`/ops/leads/${lead.id}`} />
-          </div>
+          </Panel>
         </div>
 
-        <div className="rounded-2xl border border-border bg-white p-6">
-          <h2 className="mb-4 text-sm font-bold text-purple-900">{t("فعالیت‌ها")}</h2>
+        <Panel title={t("فعالیت‌ها")}>
           <form action={addNote} className="mb-5 flex gap-2">
             <input type="hidden" name="leadId" value={lead.id} />
             <input
@@ -180,7 +179,7 @@ export default async function LeadDetailPage({ params, searchParams }: { params:
             </button>
           </form>
           <ActivityTimeline entries={lead.activityLogs} />
-        </div>
+        </Panel>
       </div>
     </div>
   );

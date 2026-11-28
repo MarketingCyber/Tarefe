@@ -1,3 +1,5 @@
+import { memoryTable } from "@/lib/crm/table-query";
+import { touches } from "@/components/crm/LeadAttribution";
 import { Prisma } from "@prisma/client";
 import { ColumnFilterChips, ColumnHeader } from "@/components/crm/ColumnMenu";
 import { crmList, readTable, withTable, type TableState } from "@/lib/crm/table-query";
@@ -104,7 +106,7 @@ export default async function OpsLeadsPage({
           </Link>
         )}
       </div>
-      {source === "crm" ? <CrmLeads sp={sp} marketing={marketing} table={readTable("leads", raw)} /> : <SiteLeads marketing={marketing} />}
+      {source === "crm" ? <CrmLeads sp={sp} rawSp={raw} marketing={marketing} table={readTable("leads", raw)} /> : <SiteLeads marketing={marketing} sp={raw} />}
     </div>
   );
 }
@@ -128,10 +130,12 @@ function daysAgo(days: number) {
 
 async function CrmLeads({
   sp,
+  rawSp,
   marketing,
   table,
 }: {
   sp: { period?: string; q?: string; result?: string; channel?: string; owner?: string; page?: string };
+  rawSp: Record<string, string | string[] | undefined>;
   marketing: boolean;
   table: TableState;
 }) {
@@ -173,10 +177,25 @@ async function CrmLeads({
     crmUsers(),
   ]);
   const channels = [...new Set(funnel.map((r) => r.channel).filter((c): c is string => !!c))];
+  const funnelTable = memoryTable(
+    rawSp,
+    {
+      source: { get: (r) => r.channel ?? t("نامشخص") },
+      leads: { get: (r) => Number(r.total), kind: "number" },
+      converted: { get: (r) => Number(r.converted), kind: "number" },
+      rate: { get: (r) => (Number(r.total) ? Math.round((Number(r.converted) / Number(r.total)) * 100) : null), kind: "number" },
+      closed: { get: (r) => Number(r.closed), kind: "number" },
+      open: { get: (r) => Number(r.open), kind: "number" },
+    },
+    funnel,
+    "f.",
+  );
+  const funnelLabels = { source: t("منبع"), leads: t("سرنخ"), converted: t("قرارداد شد"), rate: t("نرخ تبدیل"), closed: t("بسته شد"), open: t("باز") };
 
   const href = (patch: Record<string, string | null>) => {
     const merged: Record<string, string | null> = { period: period === 90 ? null : String(period), q: q || null, result, channel, owner, ...patch };
     const params = withTable(table, new URLSearchParams(Object.entries(merged).filter((e): e is [string, string] => !!e[1])));
+    funnelTable.params.forEach(([k, v]) => params.append(k, v));
     const qs = params.toString();
     return `/ops/leads${qs ? `?${qs}` : ""}`;
   };
@@ -207,16 +226,16 @@ async function CrmLeads({
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-xs text-secondary">
-                  <th className="px-4 py-3 text-start font-medium">{t("منبع")}</th>
-                  <th className="px-4 py-3 text-start font-medium">{t("سرنخ")}</th>
-                  <th className="px-4 py-3 text-start font-medium">{t("قرارداد شد")}</th>
-                  <th className="px-4 py-3 text-start font-medium">{t("نرخ تبدیل")}</th>
-                  <th className="px-4 py-3 text-start font-medium">{t("بسته شد")}</th>
-                  <th className="px-4 py-3 text-start font-medium">{t("باز")}</th>
+                  <ColumnHeader ns="f." col="source" label={funnelLabels.source} values={funnelTable.values.source} />
+                  <ColumnHeader ns="f." col="leads" kind="number" label={funnelLabels.leads} values={funnelTable.values.leads} />
+                  <ColumnHeader ns="f." col="converted" kind="number" label={funnelLabels.converted} values={funnelTable.values.converted} />
+                  <ColumnHeader ns="f." col="rate" kind="number" label={funnelLabels.rate} values={funnelTable.values.rate} />
+                  <ColumnHeader ns="f." col="closed" kind="number" label={funnelLabels.closed} values={funnelTable.values.closed} />
+                  <ColumnHeader ns="f." col="open" kind="number" label={funnelLabels.open} values={funnelTable.values.open} />
                 </tr>
               </thead>
               <tbody>
-                {funnel.map((r) => (
+                {funnelTable.rows.map((r) => (
                   <tr key={r.channel ?? "none"} className="border-b border-border last:border-0">
                     <td className="px-4 py-2.5">
                       {r.channel ? (
@@ -417,12 +436,12 @@ async function Select({ name, value, label, options }: { name: string; value: st
   );
 }
 
-async function SiteLeads({ marketing }: { marketing: boolean }) {
+async function SiteLeads({ marketing, sp }: { marketing: boolean; sp: Record<string, string | string[] | undefined> }) {
   const { t, tn, intl } = await getOpsI18n();
   const leads = await prisma.lead.findMany({
     orderBy: { createdAt: "desc" },
     include: { assignedAdvisor: { select: { name: true } } },
-    take: 50,
+    take: 1000,
   });
 
   // Which of these people are leads in the old CRM too (same phone / e-mail).
@@ -436,6 +455,33 @@ async function SiteLeads({ marketing }: { marketing: boolean }) {
     return crmLeads.find((c) => keys.some((k) => c.refs.includes(k))) ?? null;
   };
 
+  const table = memoryTable(
+    sp,
+    {
+      name: { get: (l) => l.name },
+      contact: { get: (l) => l.phone ?? l.email },
+      service: { get: (l) => [l.category, l.serviceSlug].filter(Boolean).join(" / ") },
+      ...(marketing ? { traffic: { get: (l: (typeof leads)[number]) => { const v = touches(l).visit; return v.source || v.medium ? `${v.source ?? "—"} / ${v.medium ?? "—"}` : null; } } } : {}),
+      page: { get: (l) => l.sourcePage },
+      status: { get: (l) => LEAD_STATUS_FA[l.status] ?? l.status },
+      crm: { get: (l) => { const c = crmLeadFor(l); return c ? (tn(shown(c.data as Record<string, unknown>, "new_status")) ?? t("مشاهده")) : null; } },
+      advisor: { get: (l) => l.assignedAdvisor?.name },
+      created: { get: (l) => l.createdAt, kind: "date" },
+    },
+    leads,
+  );
+  const labels: Record<string, string> = {
+    name: t("نام"),
+    contact: t("اطلاعات تماس"),
+    service: t("خدمت"),
+    ...(marketing ? { traffic: t("منبع ترافیک") } : {}),
+    page: t("صفحه فرم"),
+    status: t("وضعیت"),
+    crm: t("در CRM قدیم"),
+    advisor: t("مشاور"),
+    created: t("دریافت"),
+  };
+
   if (leads.length === 0)
     return (
       <div className="mt-8">
@@ -444,24 +490,26 @@ async function SiteLeads({ marketing }: { marketing: boolean }) {
     );
 
   return (
-    <div className="mt-6 overflow-x-auto rounded-xl border border-border bg-white">
+    <>
+    <ColumnFilterChips labels={labels} />
+    <div className="mt-4 overflow-x-auto rounded-xl border border-border bg-white">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-border text-start text-xs text-secondary">
-            <th className="px-4 py-3 text-start font-medium">{t("نام")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("اطلاعات تماس")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("خدمت")}</th>
-            {marketing && <th className="px-4 py-3 text-start font-medium">{t("منبع ترافیک")}</th>}
-            <th className="px-4 py-3 text-start font-medium">{t("صفحه فرم")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("وضعیت")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("در CRM قدیم")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("مشاور")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("دریافت")}</th>
+            <ColumnHeader col="name" label={labels.name} values={table.values.name} />
+            <ColumnHeader col="contact" label={labels.contact} values={table.values.contact} />
+            <ColumnHeader col="service" label={labels.service} values={table.values.service} />
+            {marketing && <ColumnHeader col="traffic" label={labels.traffic} values={table.values.traffic} />}
+            <ColumnHeader col="page" label={labels.page} values={table.values.page} />
+            <ColumnHeader col="status" label={labels.status} values={table.values.status} />
+            <ColumnHeader col="crm" label={labels.crm} values={table.values.crm} />
+            <ColumnHeader col="advisor" label={labels.advisor} values={table.values.advisor} />
+            <ColumnHeader col="created" kind="date" label={labels.created} />
             <th className="px-4 py-3"></th>
           </tr>
         </thead>
         <tbody>
-          {leads.map((lead) => {
+          {table.rows.map((lead) => {
             const crm = crmLeadFor(lead);
             const crmData = crm?.data as Record<string, unknown> | undefined;
             return (
@@ -515,5 +563,6 @@ async function SiteLeads({ marketing }: { marketing: boolean }) {
         </tbody>
       </table>
     </div>
+    </>
   );
 }

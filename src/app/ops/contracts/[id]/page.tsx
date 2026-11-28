@@ -1,3 +1,4 @@
+import { Panel } from "@/components/crm/Panel";
 import Link from "next/link";
 import { CrmEditPanel } from "@/components/crm/customer/CrmEditPanel";
 import { writeMode } from "@/lib/dynamics/write";
@@ -125,14 +126,12 @@ export default async function ContractPage({ params, searchParams }: { params: P
           {/* The old CRM's own form: same sections, order and labels (owner 2026-11-28). */}
           <CrmFormSections entity="opportunity" data={d} skip={["name", "customerid", "new_step"]} />
 
-          <section className="rounded-2xl border border-border bg-white p-4">
-            <h2 className="text-sm font-bold text-purple-900">{t("تیکت‌های این قرارداد ({n})", { n: tickets.length.toLocaleString(intl) })}</h2>
+          <Panel title={t("تیکت‌های این قرارداد ({n})", { n: tickets.length.toLocaleString(intl) })}>
             <div className="mt-3 space-y-2">{tickets.length ? tickets.map((r) => <TicketCard key={r.crmId} r={r} />) : <Empty />}</div>
-          </section>
+          </Panel>
 
           {points.length > 0 && (
-            <section className="rounded-2xl border border-border bg-white p-4">
-              <h2 className="mb-3 text-sm font-bold text-purple-900">{t("امتیازها ({n})", { n: points.length.toLocaleString(intl) })}</h2>
+            <Panel title={t("امتیازها ({n})", { n: points.length.toLocaleString(intl) })}>
               <ul className="space-y-1.5 text-sm">
                 {points.slice(0, 10).map((p) => (
                   <li key={p.crmId}>
@@ -142,12 +141,11 @@ export default async function ContractPage({ params, searchParams }: { params: P
                   </li>
                 ))}
               </ul>
-            </section>
+            </Panel>
           )}
 
           {others.length > 0 && (
-            <section className="rounded-2xl border border-border bg-white p-4">
-              <h2 className="mb-3 text-sm font-bold text-purple-900">{t("سایر سوابق")}</h2>
+            <Panel title={t("سایر سوابق")}>
               <div className="space-y-4">
                 {others.map(([entity, rows]) => (
                   <div key={entity}>
@@ -169,14 +167,13 @@ export default async function ContractPage({ params, searchParams }: { params: P
                   </div>
                 ))}
               </div>
-            </section>
+            </Panel>
           )}
 
           <CrmEditPanel entity="opportunity" id={contract.crmId} data={d} state={Number(d.statecode)} returnPath={self} folded />
         </div>
 
-        <section className="rounded-2xl border border-border bg-white p-4 @3xl:col-span-2">
-          <h2 className="text-sm font-bold text-purple-900">{t("یادداشت‌ها و فعالیت‌ها ({n})", { n: historyAll.length.toLocaleString(intl) })}</h2>
+        <Panel title={t("یادداشت‌ها و فعالیت‌ها ({n})", { n: historyAll.length.toLocaleString(intl) })} className="@3xl:col-span-2">
           {writes !== "off" && (
             <div className="mt-3">
               <AddNoteForm entity="opportunity" id={contract.crmId} returnPath={self} dry={writes === "dry"} anchor="note" />
@@ -204,7 +201,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
           ) : (
             <Empty />
           )}
-        </section>
+        </Panel>
       </div>
     </div>
   );

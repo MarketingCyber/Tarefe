@@ -1,3 +1,4 @@
+import { memoryTable } from "@/lib/crm/table-query";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { MagnifyingGlass, UsersThree } from "@phosphor-icons/react/dist/ssr";
@@ -73,7 +74,21 @@ export default async function OpsCustomersPage({ searchParams }: { searchParams:
     ? await prisma.crmRecord.findMany({ where: { entity: "contact", deletedAt: null, refs: { hasSome: allUserKeys } }, select: { crmId: true, refs: true } })
     : [];
   const linkedKeys = new Set(linkedContacts.flatMap((c) => c.refs));
-  const siteOnly = users.filter((u) => !(userKeys.get(u.id) ?? []).some((k) => linkedKeys.has(k))).slice(0, PAGE);
+  const siteOnlyAll = users.filter((u) => !(userKeys.get(u.id) ?? []).some((k) => linkedKeys.has(k)));
+  const siteTable = memoryTable(
+    sp,
+    {
+      name: { get: (u) => u.name },
+      contact: { get: (u) => u.email },
+      contracts: { get: (u) => u._count.contracts, kind: "number" },
+      applications: { get: (u) => u._count.applications, kind: "number" },
+      tickets: { get: (u) => u._count.serviceRequests, kind: "number" },
+      joined: { get: (u) => u.createdAt, kind: "date" },
+    },
+    siteOnlyAll,
+    "u.",
+  );
+  const siteOnly = siteTable.rows.slice(0, PAGE);
   const contactHasAccount = (c: ContactRow) => personKeys(c.data).some((k) => allUserKeys.includes(k));
 
   const pageHref = (p: number) => `/ops/customers?${withTable(table, new URLSearchParams({ ...(q ? { q } : {}), ...(p > 1 ? { page: String(p) } : {}) }))}`;
@@ -106,7 +121,7 @@ export default async function OpsCustomersPage({ searchParams }: { searchParams:
       <ColumnFilterChips labels={colLabels} />
       {(q || table.filters.length > 0) && <p className="mt-3 text-xs text-secondary">{t("{n} مشتری", { n: matching.toLocaleString(intl) })}</p>}
 
-      {contacts.length === 0 && siteOnly.length === 0 ? (
+      {contacts.length === 0 && siteOnlyAll.length === 0 ? (
         <div className="mt-8">
           <EmptyState icon={UsersThree} title={q ? t("مشتری‌ای با «{q}» پیدا نشد", { q }) : t("هنوز مشتری‌ای ثبت نشده")} body={q ? t("نام، ایمیل یا شماره تلفن را به شکل دیگری امتحان کنید.") : t("مشتریان CRM قدیم بعد از همگام‌سازی همین‌جا نمایش داده می‌شوند.")} />
         </div>
@@ -174,20 +189,21 @@ export default async function OpsCustomersPage({ searchParams }: { searchParams:
             </div>
           )}
 
-          {page === 1 && siteOnly.length > 0 && (
+          {page === 1 && siteOnlyAll.length > 0 && (
             <>
               <h2 className="mt-10 text-sm font-bold text-purple-900">{t("فقط در سایت / اپ ({n})", { n: siteOnly.length.toLocaleString(intl) })}</h2>
               <p className="mt-1 text-xs text-secondary">{t("حساب‌هایی که با همین ایمیل یا شماره تلفن در CRM قدیم پیدا نشدند.")}</p>
+              <ColumnFilterChips ns="u." labels={{ name: t("نام"), contact: t("اطلاعات تماس"), contracts: t("قراردادها"), applications: t("درخواست‌ها"), tickets: t("تیکت‌ها"), joined: t("تاریخ عضویت") }} />
               <div className="mt-3 overflow-x-auto rounded-xl border border-border bg-white">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-border text-xs text-secondary">
-                      <th className="px-4 py-3 text-start font-medium">{t("نام")}</th>
-                      <th className="px-4 py-3 text-start font-medium">{t("اطلاعات تماس")}</th>
-                      <th className="px-4 py-3 text-start font-medium">{t("قراردادها")}</th>
-                      <th className="px-4 py-3 text-start font-medium">{t("درخواست‌ها")}</th>
-                      <th className="px-4 py-3 text-start font-medium">{t("تیکت‌ها")}</th>
-                      <th className="px-4 py-3 text-start font-medium">{t("تاریخ عضویت")}</th>
+                      <ColumnHeader ns="u." col="name" label={t("نام")} values={siteTable.values.name} />
+                      <ColumnHeader ns="u." col="contact" label={t("اطلاعات تماس")} values={siteTable.values.contact} />
+                      <ColumnHeader ns="u." col="contracts" kind="number" label={t("قراردادها")} values={siteTable.values.contracts} />
+                      <ColumnHeader ns="u." col="applications" kind="number" label={t("درخواست‌ها")} values={siteTable.values.applications} />
+                      <ColumnHeader ns="u." col="tickets" kind="number" label={t("تیکت‌ها")} values={siteTable.values.tickets} />
+                      <ColumnHeader ns="u." col="joined" kind="date" label={t("تاریخ عضویت")} />
                     </tr>
                   </thead>
                   <tbody>

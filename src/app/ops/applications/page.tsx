@@ -1,3 +1,5 @@
+import { ColumnFilterChips, ColumnHeader } from "@/components/crm/ColumnMenu";
+import { memoryTable } from "@/lib/crm/table-query";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
@@ -18,7 +20,7 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   CANCELLED: "danger",
 };
 
-export default async function OpsApplicationsPage() {
+export default async function OpsApplicationsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { t, intl } = await getOpsI18n();
   const session = await auth();
   if (!canAccessPipeline(session?.user?.role)) redirect("/ops");
@@ -26,8 +28,21 @@ export default async function OpsApplicationsPage() {
   const applications = await prisma.application.findMany({
     orderBy: { createdAt: "desc" },
     include: { customer: { select: { id: true, name: true, email: true } }, lead: { select: { name: true, email: true } }, advisor: { select: { name: true } } },
-    take: 100,
+    take: 1000,
   });
+  const table = memoryTable(
+    await searchParams,
+    {
+      provider: { get: (a) => `${a.provider} — ${a.tariffName}` },
+      applicant: { get: (a) => (a.customer ?? a.lead)?.name },
+      category: { get: (a) => a.category },
+      status: { get: (a) => APPLICATION_STATUS_FA[a.status] ?? a.status },
+      advisor: { get: (a) => a.advisor?.name },
+      created: { get: (a) => a.createdAt, kind: "date" },
+    },
+    applications,
+  );
+  const labels = { provider: t("ارائه‌دهنده / تعرفه"), applicant: t("متقاضی"), category: t("دسته‌بندی"), status: t("وضعیت"), advisor: t("مشاور"), created: t("شروع") };
 
   return (
     <div className="container-page py-8">
@@ -39,20 +54,22 @@ export default async function OpsApplicationsPage() {
           <EmptyState icon={ClipboardText} title={t("هنوز درخواستی ثبت نشده")} body={t("با پیش‌رفتن یک سرنخ واجد شرایط با ارائه‌دهنده، یک درخواست ساخته می‌شود.")} />
         </div>
       ) : (
-        <div className="mt-6 overflow-x-auto rounded-xl border border-border bg-white">
+        <>
+        <ColumnFilterChips labels={labels} />
+        <div className="mt-4 overflow-x-auto rounded-xl border border-border bg-white">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-start text-xs text-secondary">
-                <th className="px-4 py-3 text-start font-medium">{t("ارائه‌دهنده / تعرفه")}</th>
-                <th className="px-4 py-3 text-start font-medium">{t("متقاضی")}</th>
-                <th className="px-4 py-3 text-start font-medium">{t("دسته‌بندی")}</th>
-                <th className="px-4 py-3 text-start font-medium">{t("وضعیت")}</th>
-                <th className="px-4 py-3 text-start font-medium">{t("مشاور")}</th>
-                <th className="px-4 py-3 text-start font-medium">{t("شروع")}</th>
+                <ColumnHeader col="provider" label={labels.provider} values={table.values.provider} />
+                <ColumnHeader col="applicant" label={labels.applicant} values={table.values.applicant} />
+                <ColumnHeader col="category" label={labels.category} values={table.values.category} />
+                <ColumnHeader col="status" label={labels.status} values={table.values.status} />
+                <ColumnHeader col="advisor" label={labels.advisor} values={table.values.advisor} />
+                <ColumnHeader col="created" kind="date" label={labels.created} />
               </tr>
             </thead>
             <tbody>
-              {applications.map((a) => {
+              {table.rows.map((a) => {
                 const applicant = a.customer ?? a.lead;
                 return (
                   <tr key={a.id} className="border-b border-border last:border-0">
@@ -84,6 +101,7 @@ export default async function OpsApplicationsPage() {
             </tbody>
           </table>
         </div>
+        </>
       )}
     </div>
   );

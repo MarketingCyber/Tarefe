@@ -1,3 +1,4 @@
+import { Panel } from "@/components/crm/Panel";
 import Link from "next/link";
 import { CrmEditPanel } from "@/components/crm/customer/CrmEditPanel";
 import { LeadLinks } from "@/components/crm/customer/LeadLinks";
@@ -146,8 +147,7 @@ export async function CrmLead({ id, history, linkQuery }: { id: string; history?
       <LeadLinks id={record.crmId} data={d} query={linkQuery?.slice(0, 100)} returnPath={self} />
 
       <div className="mt-4 grid gap-4 @3xl:grid-cols-3">
-        <section className="rounded-2xl border border-border bg-white p-4 @3xl:col-span-2">
-          <h2 className="text-sm font-bold text-purple-900">{t("تاریخچه ({n})", { n: historyAll.length.toLocaleString(intl) })}</h2>
+        <Panel title={t("تاریخچه ({n})", { n: historyAll.length.toLocaleString(intl) })} className="@3xl:col-span-2">
           {writeMode() !== "off" && (
             <div className="mt-3">
               <AddNoteForm entity="lead" id={record.crmId} returnPath={self} dry={writeMode() === "dry"} />
@@ -177,11 +177,10 @@ export async function CrmLead({ id, history, linkQuery }: { id: string; history?
           ) : (
             <p className="mt-3 text-sm text-secondary">{t("موردی وجود ندارد.")}</p>
           )}
-        </section>
+        </Panel>
 
         <div className="space-y-4">
-          <section className="rounded-2xl border border-border bg-white p-4">
-            <h2 className="text-sm font-bold text-purple-900">{t("فرم‌های سایت ({n})", { n: siteLeads.length.toLocaleString(intl) })}</h2>
+          <Panel title={t("فرم‌های سایت ({n})", { n: siteLeads.length.toLocaleString(intl) })}>
             <p className="mt-1 text-xs text-secondary">{t("ثبت‌های همین شخص در سایت، با همان شماره یا ایمیل.")}</p>
             {siteLeads.length === 0 ? (
               <p className="mt-3 text-sm text-secondary">{t("موردی پیدا نشد.")}</p>
@@ -200,11 +199,10 @@ export async function CrmLead({ id, history, linkQuery }: { id: string; history?
                 ))}
               </ul>
             )}
-          </section>
+          </Panel>
 
           {others.length > 0 && (
-            <section className="rounded-2xl border border-border bg-white p-4">
-              <h2 className="mb-3 text-sm font-bold text-purple-900">{t("سوابق مرتبط")}</h2>
+            <Panel title={t("سوابق مرتبط")}>
               <div className="space-y-4">
                 {others.map(([entity, rows]) => (
                   <div key={entity}>
@@ -226,7 +224,7 @@ export async function CrmLead({ id, history, linkQuery }: { id: string; history?
                   </div>
                 ))}
               </div>
-            </section>
+            </Panel>
           )}
         </div>
       </div>

@@ -1,3 +1,5 @@
+import { ColumnFilterChips, ColumnHeader } from "@/components/crm/ColumnMenu";
+import { memoryTable } from "@/lib/crm/table-query";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -27,7 +29,7 @@ const TONE: Record<string, "neutral" | "purple" | "success" | "warning" | "dange
 const ORDER = ["due", "waiting_period", "referrer_no_contract", "waiting_contract", "waiting_customer", "sent", "friend_cancelled", "invalid"];
 const F = "@OData.Community.Display.V1.FormattedValue";
 
-export default async function ReferralsPage() {
+export default async function ReferralsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { t, intl } = await getOpsI18n();
   const faDate = (d: Date | string | null | undefined) => (d ? new Date(d).toLocaleDateString(intl, { calendar: "gregory" }) : "—");
   const session = await auth();
@@ -77,7 +79,20 @@ export default async function ReferralsPage() {
     (r.referrerContactId && contactName.get(r.referrerContactId)) || (r.referrerUserId && (userById.get(r.referrerUserId)?.name || userById.get(r.referrerUserId)?.email)) || "—";
 
   const counts = Object.fromEntries(ORDER.map((s) => [s, referrals.filter((r) => r.status === s).length]));
-  const sorted = [...referrals].sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status));
+  const byStatus = [...referrals].sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status));
+  const table = memoryTable(
+    await searchParams,
+    {
+      friend: { get: friendLabel },
+      referrer: { get: (r) => `${referrerLabel(r)} · ${r.code}` },
+      status: { get: (r) => REFERRAL_STATUS_FA[r.status] ?? r.status },
+      contract: { get: (r) => (r.contractCrmId ? (contractNames.get(r.contractCrmId) ?? t("قرارداد")) : null) },
+      created: { get: (r) => r.createdAt, kind: "date" },
+    },
+    byStatus,
+  );
+  const sorted = table.rows;
+  const labels = { friend: t("دوست معرفی‌شده"), referrer: t("معرف (کد)"), status: t("وضعیت"), contract: t("قرارداد دوست"), created: t("تاریخ‌ها") };
 
   return (
     <div className="container-page py-8">
@@ -96,7 +111,8 @@ export default async function ReferralsPage() {
         ))}
       </div>
 
-      {sorted.length === 0 ? (
+      <ColumnFilterChips labels={labels} />
+      {byStatus.length === 0 ? (
         <div className="mt-8 rounded-2xl border border-dashed border-border-strong bg-tint py-14 text-center">
           <p className="text-sm font-medium text-purple-900">{t("هنوز معرفی‌ای ثبت نشده")}</p>
           <p className="mx-auto mt-1 max-w-[50ch] text-xs text-secondary">
@@ -104,15 +120,15 @@ export default async function ReferralsPage() {
           </p>
         </div>
       ) : (
-        <div className="mt-6 overflow-x-auto rounded-2xl border border-border bg-white">
+        <div className="mt-4 overflow-x-auto rounded-2xl border border-border bg-white">
           <table className="w-full min-w-[860px] text-sm">
             <thead className="bg-tint text-right text-xs text-secondary">
               <tr>
-                <th className="px-4 py-3 font-medium">{t("دوست معرفی‌شده")}</th>
-                <th className="px-4 py-3 font-medium">{t("معرف (کد)")}</th>
-                <th className="px-4 py-3 font-medium">{t("وضعیت")}</th>
-                <th className="px-4 py-3 font-medium">{t("قرارداد دوست")}</th>
-                <th className="px-4 py-3 font-medium">{t("تاریخ‌ها")}</th>
+                <ColumnHeader col="friend" label={labels.friend} values={table.values.friend} />
+                <ColumnHeader col="referrer" label={labels.referrer} values={table.values.referrer} />
+                <ColumnHeader col="status" label={labels.status} values={table.values.status} />
+                <ColumnHeader col="contract" label={labels.contract} values={table.values.contract} />
+                <ColumnHeader col="created" kind="date" label={labels.created} />
                 <th className="px-4 py-3 font-medium" />
               </tr>
             </thead>

@@ -1,3 +1,5 @@
+import { ColumnFilterChips, ColumnHeader } from "@/components/crm/ColumnMenu";
+import { memoryTable } from "@/lib/crm/table-query";
 import { redirect } from "next/navigation";
 import { UserPlus, ShieldWarning } from "@phosphor-icons/react/dist/ssr";
 import { auth } from "@/lib/auth";
@@ -24,16 +26,30 @@ const TEAM_ERROR_LABEL: Record<string, string> = {
  * every server action (defense in depth, same as every other ops page's
  * requireStaff() pattern).
  */
-export default async function TeamPage({ searchParams }: { searchParams: Promise<{ teamError?: string }> }) {
+export default async function TeamPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { t, intl } = await getOpsI18n();
   const session = await auth();
   if (session?.user?.role !== "ADMIN") redirect("/ops");
 
-  const { teamError } = await searchParams;
+  const sp = await searchParams;
+  const teamError = typeof sp.teamError === "string" ? sp.teamError : undefined;
   const staff = await prisma.user.findMany({
     where: { role: { in: ["ADVISOR", "ADMIN", "LEAD_MANAGER", "CONTENT_EDITOR", "ANALYST", "MARKETER"] } },
     orderBy: { createdAt: "asc" },
   });
+  const table = memoryTable(
+    sp,
+    {
+      name: { get: (m) => m.name },
+      email: { get: (m) => m.email },
+      role: { get: (m) => t(ROLE_FA[m.role] ?? m.role) },
+      active: { get: (m) => (m.active ? t("فعال") : t("غیرفعال")) },
+      mfa: { get: (m) => (m.mfaEnabled ? t("فعال") : t("غیرفعال")) },
+      joined: { get: (m) => m.createdAt, kind: "date" },
+    },
+    staff,
+  );
+  const labels = { name: t("نام"), email: t("ایمیل"), role: t("نقش"), active: t("وضعیت"), mfa: t("۲FA"), joined: t("عضویت") };
 
   return (
     <div className="container-page py-8">
@@ -111,21 +127,22 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
         </p>
       </div>
 
-      <div className="mt-6 overflow-x-auto rounded-xl border border-border bg-white">
+      <ColumnFilterChips labels={labels} />
+      <div className="mt-4 overflow-x-auto rounded-xl border border-border bg-white">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border text-start text-xs text-secondary">
-              <th className="px-4 py-3 text-start font-medium">{t("نام")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("ایمیل")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("نقش")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("وضعیت")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("۲FA")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("عضویت")}</th>
+              <ColumnHeader col="name" label={labels.name} values={table.values.name} />
+              <ColumnHeader col="email" label={labels.email} values={table.values.email} />
+              <ColumnHeader col="role" label={labels.role} values={table.values.role} />
+              <ColumnHeader col="active" label={labels.active} values={table.values.active} />
+              <ColumnHeader col="mfa" label={labels.mfa} values={table.values.mfa} />
+              <ColumnHeader col="joined" kind="date" label={labels.joined} />
               <th className="px-4 py-3 text-start font-medium">{t("عملیات")}</th>
             </tr>
           </thead>
           <tbody>
-            {staff.map((member) => {
+            {table.rows.map((member) => {
               const isSelf = member.id === session.user.id;
               return (
                 <tr key={member.id} className="border-b border-border last:border-0 align-top">

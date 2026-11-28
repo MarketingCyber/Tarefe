@@ -1,3 +1,5 @@
+import { ColumnFilterChips } from "@/components/crm/ColumnMenu";
+import { memoryTable } from "@/lib/crm/table-query";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -25,14 +27,15 @@ function waitingText(hours: number, t: T, intl: string) {
   return t("{n} روز", { n: Math.floor(hours / 24).toLocaleString(intl) });
 }
 
-export default async function LeadQueuePage({ searchParams }: { searchParams: Promise<{ who?: string }> }) {
+export default async function LeadQueuePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { t, intl, tn } = await getOpsI18n();
   const session = await auth();
   if (!session?.user?.id) redirect("/login?callbackUrl=/ops/leads/queue");
   if (!canAccessPipeline(session.user.role)) redirect("/ops");
   const me = await prisma.user.findUnique({ where: { id: session.user.id }, select: { crmUserId: true } });
   const myCrm = me?.crmUserId?.toLowerCase() ?? null;
-  const mine = (await searchParams).who === "me" && !!myCrm;
+  const sp = await searchParams;
+  const mine = sp.who === "me" && !!myCrm;
 
   const [queue, users] = await Promise.all([leadQueue(mine ? myCrm : null), assignableUsers()]);
   const late = queue.filter((l) => l.group === "new" && l.waitingHours >= SPEED_LIMIT_HOURS);
@@ -52,6 +55,17 @@ export default async function LeadQueuePage({ searchParams }: { searchParams: Pr
     scoreReasons: reasonsFor(l.score.reasons, canAccessMarketing(session?.user?.role)).map((r) => reasonText(r, t, intl)).join("\n"),
   }));
 
+  const table = memoryTable(
+    sp,
+    {
+      name: { get: (r) => r.name },
+      score: { get: (r) => r.score, kind: "number" },
+      waiting: { get: (r) => r.waiting },
+      stage: { get: (r) => r.stage },
+      owner: { get: (r) => r.owner },
+    },
+    rows,
+  );
   return (
     <div className="container-page py-8">
       <Link href="/ops/leads" className="text-sm font-medium text-secondary hover:text-purple-600">
@@ -91,11 +105,13 @@ export default async function LeadQueuePage({ searchParams }: { searchParams: Pr
         ))}
       </div>
 
+      <ColumnFilterChips labels={{ name: t("نام"), score: t("امتیاز"), waiting: t("منتظر"), stage: t("مرحله"), owner: t("مسئول") }} />
       {rows.length === 0 ? (
         <p className="mt-6 rounded-xl border border-border bg-white p-4 text-sm text-secondary">{t("سرنخ بازی نیست.")}</p>
       ) : (
         <BulkLeads
-          rows={rows}
+          rows={table.rows}
+          values={table.values}
           users={users}
           stages={LEAD_STAGES}
           reasons={LEAD_OPEN_REASONS}

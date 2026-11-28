@@ -1,3 +1,4 @@
+import { memoryTable } from "@/lib/crm/table-query";
 import { Prisma } from "@prisma/client";
 import { ColumnFilterChips, ColumnHeader } from "@/components/crm/ColumnMenu";
 import { crmList, readTable, withTable, type TableState } from "@/lib/crm/table-query";
@@ -80,7 +81,7 @@ export default async function OpsTicketsPage({
           {t("تیکت‌های سایت و اپ")}
         </FilterChip>
       </div>
-      {source === "crm" ? <CrmTickets sp={sp} table={readTable("tickets", raw)} /> : <SiteTickets />}
+      {source === "crm" ? <CrmTickets sp={sp} table={readTable("tickets", raw)} /> : <SiteTickets sp={raw} />}
     </div>
   );
 }
@@ -295,7 +296,7 @@ async function Select({ name, value, label, options }: { name: string; value: st
   );
 }
 
-async function SiteTickets() {
+async function SiteTickets({ sp }: { sp: Record<string, string | string[] | undefined> }) {
   const { t, intl } = await getOpsI18n();
   const tickets = await prisma.serviceRequest.findMany({
     // Projected Dynamics tickets are in the old-CRM view — unless the customer wrote on one in the portal / app:
@@ -307,7 +308,7 @@ async function SiteTickets() {
       advisor: { select: { name: true } },
       messages: { orderBy: { createdAt: "desc" }, take: 1, include: { sender: { select: { role: true } } } },
     },
-    take: 100,
+    take: 1000,
   });
 
   const withSla = tickets.map((t) => ({
@@ -315,6 +316,20 @@ async function SiteTickets() {
     sla: computeTicketSla(t.status, t.createdAt, t.messages[0] ? { createdAt: t.messages[0].createdAt, senderRole: t.messages[0].sender.role } : null),
   }));
   const breachedCount = withSla.filter((t) => t.sla?.breached).length;
+  const table = memoryTable(
+    sp,
+    {
+      subject: { get: (r) => r.ticket.subject },
+      customer: { get: (r) => r.ticket.customer.name },
+      priority: { get: (r) => PRIORITY_FA[r.ticket.priority] ?? r.ticket.priority },
+      status: { get: (r) => TICKET_STATUS_FA[r.ticket.status] ?? r.ticket.status },
+      sla: { get: (r) => (r.sla ? Math.round(r.sla.hoursWaiting) : null), kind: "number" },
+      advisor: { get: (r) => r.ticket.advisor?.name },
+      created: { get: (r) => r.ticket.createdAt, kind: "date" },
+    },
+    withSla,
+  );
+  const labels = { subject: t("موضوع"), customer: t("مشتری"), priority: t("اولویت"), status: t("وضعیت"), sla: "SLA", advisor: t("مشاور"), created: t("ایجاد") };
 
   return (
     <>
@@ -329,21 +344,23 @@ async function SiteTickets() {
           <EmptyState icon={Headset} title={t("هنوز تیکتی ثبت نشده")} body={t("با ثبت تیکت توسط مشتری در پنل خودش، همین‌جا نمایش داده می‌شود.")} />
         </div>
       ) : (
-        <div className="mt-6 overflow-x-auto rounded-xl border border-border bg-white">
+        <>
+        <ColumnFilterChips labels={labels} />
+        <div className="mt-4 overflow-x-auto rounded-xl border border-border bg-white">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-start text-xs text-secondary">
-                <th className="px-4 py-3 text-start font-medium">{t("موضوع")}</th>
-                <th className="px-4 py-3 text-start font-medium">{t("مشتری")}</th>
-                <th className="px-4 py-3 text-start font-medium">{t("اولویت")}</th>
-                <th className="px-4 py-3 text-start font-medium">{t("وضعیت")}</th>
-                <th className="px-4 py-3 text-start font-medium">SLA</th>
-                <th className="px-4 py-3 text-start font-medium">{t("مشاور")}</th>
-                <th className="px-4 py-3 text-start font-medium">{t("ایجاد")}</th>
+                <ColumnHeader col="subject" label={labels.subject} values={table.values.subject} />
+                <ColumnHeader col="customer" label={labels.customer} values={table.values.customer} />
+                <ColumnHeader col="priority" label={labels.priority} values={table.values.priority} />
+                <ColumnHeader col="status" label={labels.status} values={table.values.status} />
+                <ColumnHeader col="sla" kind="number" label={labels.sla} values={table.values.sla} />
+                <ColumnHeader col="advisor" label={labels.advisor} values={table.values.advisor} />
+                <ColumnHeader col="created" kind="date" label={labels.created} />
               </tr>
             </thead>
             <tbody>
-              {withSla.map(({ ticket, sla }) => (
+              {table.rows.map(({ ticket, sla }) => (
                 <tr key={ticket.id} className="border-b border-border last:border-0">
                   <td className="px-4 py-3 font-medium text-purple-900">
                     <Link href={`/ops/tickets/${ticket.id}`} className="hover:text-purple-600 hover:underline">
@@ -379,6 +396,7 @@ async function SiteTickets() {
             </tbody>
           </table>
         </div>
+        </>
       )}
     </>
   );

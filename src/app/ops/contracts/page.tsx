@@ -1,3 +1,4 @@
+import { memoryTable } from "@/lib/crm/table-query";
 import { Prisma } from "@prisma/client";
 import { ColumnFilterChips, ColumnHeader, ColumnHeaderInline } from "@/components/crm/ColumnMenu";
 import { crmList, readTable, withTable, type TableState } from "@/lib/crm/table-query";
@@ -141,7 +142,7 @@ export default async function OpsContractsPage({
 
       {view === "deadlines" && <Deadlines owner={owner} category={category} page={page} href={href} table={table} />}
       {view === "all" && <AllContracts q={sp.q?.trim() ?? ""} owner={owner} category={category} step={sp.step ?? null} state={sp.state ?? null} page={page} href={href} table={table} />}
-      {view === "site" && <SiteContracts />}
+      {view === "site" && <SiteContracts sp={raw} />}
     </div>
   );
 }
@@ -364,14 +365,28 @@ async function AllContracts({
 
 const SITE_STATUS_TONE: Record<string, BadgeTone> = { ACTIVE: "success", PENDING: "warning", EXPIRING: "warning", CANCELLED: "danger" };
 
-async function SiteContracts() {
+async function SiteContracts({ sp }: { sp: Record<string, string | string[] | undefined> }) {
   const { t, intl } = await getOpsI18n();
   const contracts = await prisma.contract.findMany({
     where: { crmId: null }, // projected Dynamics contracts are in the views above
     orderBy: { createdAt: "desc" },
     include: { customer: { select: { id: true, name: true, email: true } } },
-    take: 100,
+    take: 1000,
   });
+  const table = memoryTable(
+    sp,
+    {
+      product: { get: (c) => `${c.provider} — ${c.productName}` },
+      customer: { get: (c) => c.customer.name },
+      category: { get: (c) => c.category },
+      price: { get: (c) => (c.priceMonthly === null ? null : Number(c.priceMonthly)), kind: "number" },
+      status: { get: (c) => CONTRACT_STATUS_FA[c.status] ?? c.status },
+      start: { get: (c) => c.startDate, kind: "date" },
+      deadline: { get: (c) => c.cancellationDeadline, kind: "date" },
+    },
+    contracts,
+  );
+  const labels = { product: t("ارائه‌دهنده / محصول"), customer: t("مشتری"), category: t("دسته‌بندی"), price: t("قیمت"), status: t("وضعیت"), start: t("شروع"), deadline: t("سررسید لغو") };
   if (!contracts.length)
     return (
       <div className="mt-8">
@@ -379,21 +394,23 @@ async function SiteContracts() {
       </div>
     );
   return (
-    <div className="mt-5 overflow-x-auto rounded-xl border border-border bg-white">
+    <>
+    <ColumnFilterChips labels={labels} />
+    <div className="mt-4 overflow-x-auto rounded-xl border border-border bg-white">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-border text-xs text-secondary">
-            <th className="px-4 py-3 text-start font-medium">{t("ارائه‌دهنده / محصول")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("مشتری")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("دسته‌بندی")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("قیمت")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("وضعیت")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("شروع")}</th>
-            <th className="px-4 py-3 text-start font-medium">{t("سررسید لغو")}</th>
+            <ColumnHeader col="product" label={labels.product} values={table.values.product} />
+            <ColumnHeader col="customer" label={labels.customer} values={table.values.customer} />
+            <ColumnHeader col="category" label={labels.category} values={table.values.category} />
+            <ColumnHeader col="price" kind="number" label={labels.price} values={table.values.price} />
+            <ColumnHeader col="status" label={labels.status} values={table.values.status} />
+            <ColumnHeader col="start" kind="date" label={labels.start} />
+            <ColumnHeader col="deadline" kind="date" label={labels.deadline} />
           </tr>
         </thead>
         <tbody>
-          {contracts.map((c) => (
+          {table.rows.map((c) => (
             <tr key={c.id} className="border-b border-border last:border-0">
               <td className="px-4 py-3 font-medium text-purple-900">
                 {c.provider} — {c.productName}
@@ -417,6 +434,7 @@ async function SiteContracts() {
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 

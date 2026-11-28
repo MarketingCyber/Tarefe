@@ -43,7 +43,7 @@ interface Touch {
 
 const hasAny = (t: Touch) => !!(t.source || t.medium || t.campaign || t.term || t.content);
 
-function touches(l: LeadAttributionFields): { visit: Touch; first: Touch; last: Touch; visitIsFallback: boolean } {
+export function touches(l: LeadAttributionFields): { visit: Touch; first: Touch; last: Touch; visitIsFallback: boolean } {
   const first: Touch = { source: l.utmFirstSource, medium: l.utmFirstMedium, campaign: l.utmFirstCampaign, term: l.utmFirstTerm, content: l.utmFirstContent };
   const last: Touch = { source: l.utmLastSource, medium: l.utmLastMedium, campaign: l.utmLastCampaign, term: l.utmLastTerm, content: l.utmLastContent };
   const visit: Touch = { source: l.utmVisitSource, medium: l.utmVisitMedium, campaign: l.utmVisitCampaign, term: l.utmVisitTerm, content: l.utmVisitContent };

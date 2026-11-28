@@ -1,3 +1,4 @@
+import { Panel } from "@/components/crm/Panel";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
@@ -179,8 +180,7 @@ export default async function OpsTicketDetailPage({ params, searchParams }: { pa
             </div>
           </div>
 
-          <div className="mt-6 rounded-2xl border border-border bg-white p-6">
-            <h2 className="mb-4 text-sm font-bold text-purple-900">{t("گفتگو")}</h2>
+          <Panel title={t("گفتگو")} className="mt-6">
             <div className="space-y-3">
               {ticket.messages.length === 0 && <p className="text-sm text-secondary">{t("هنوز پیامی ثبت نشده.")}</p>}
               {ticket.messages.map((m) => (
@@ -228,22 +228,20 @@ export default async function OpsTicketDetailPage({ params, searchParams }: { pa
                 </p>
               )}
             </form>
-          </div>
+          </Panel>
         </div>
 
         <div>
-          <div className="rounded-2xl border border-border bg-white p-6">
-            <h2 className="mb-4 text-sm font-bold text-purple-900">{t("تسک‌ها")}</h2>
+          <Panel title={t("تسک‌ها")}>
             <div className="mb-4">
               <QuickAddTask returnPath={`/ops/tickets/${ticket.id}`} serviceRequestId={ticket.id} />
             </div>
             <TaskList tasks={ticket.tasks} returnPath={`/ops/tickets/${ticket.id}`} />
-          </div>
+          </Panel>
 
-          <div className="mt-6 rounded-2xl border border-border bg-white p-6">
-            <h2 className="mb-4 text-sm font-bold text-purple-900">{t("فعالیت‌ها")}</h2>
+          <Panel title={t("فعالیت‌ها")} className="mt-6">
             <ActivityTimeline entries={activityLogs} />
-          </div>
+          </Panel>
         </div>
       </div>
     </div>

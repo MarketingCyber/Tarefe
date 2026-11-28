@@ -1,3 +1,5 @@
+import { ColumnFilterChips, ColumnHeader } from "@/components/crm/ColumnMenu";
+import { memoryTable } from "@/lib/crm/table-query";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { canAccessMarketing } from "@/lib/permissions";
@@ -19,14 +21,16 @@ const PERIODS = [30, 90, 365];
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 
 type Search = { period?: string; dim?: string };
+type Raw = Record<string, string | string[] | undefined>;
 
-export default async function LeadReportsPage({ searchParams }: { searchParams: Promise<Search> }) {
+export default async function LeadReportsPage({ searchParams }: { searchParams: Promise<Raw> }) {
   const { t, tn, intl } = await getOpsI18n();
   const fa = (n: number) => n.toLocaleString(intl);
   const session = await auth();
   if (!session?.user?.id) redirect("/login?callbackUrl=/ops/leads/reports");
   if (!canAccessMarketing(session.user.role)) redirect("/ops");
-  const sp = await searchParams;
+  const raw = await searchParams;
+  const sp: Search = { period: typeof raw.period === "string" ? raw.period : undefined, dim: typeof raw.dim === "string" ? raw.dim : undefined };
   const period = PERIODS.includes(Number(sp.period)) ? Number(sp.period) : 90;
   const dim = sp.dim === "campaign" ? "campaign" : "source";
   const { operators, types, sources, campaigns, withUtm, total } = await leadReports(daysAgo(period));
@@ -36,6 +40,18 @@ export default async function LeadReportsPage({ searchParams }: { searchParams: 
     return `/ops/leads/reports${qs ? `?${qs}` : ""}`;
   };
   const marketingRows = dim === "campaign" ? campaigns : sources;
+  const typeTable = memoryTable(
+    raw,
+    {
+      type: { get: (ty) => tn(ty.type) },
+      leads: { get: (ty) => ty.leads, kind: "number" },
+      converted: { get: (ty) => ty.converted, kind: "number" },
+      rate: { get: (ty) => (ty.leads ? Math.round((ty.converted / ty.leads) * 100) : null), kind: "number" },
+    },
+    types,
+    "y.",
+  );
+  const typeLabels = { type: t("نوع قرارداد"), leads: t("سرنخ"), converted: t("قرارداد شد"), rate: t("نرخ تبدیل") };
 
   return (
     <div className="container-page py-8">
@@ -71,6 +87,8 @@ export default async function LeadReportsPage({ searchParams }: { searchParams: 
           })}
         </p>
         <KpiTable
+          sp={raw}
+          ns="k."
           rows={marketingRows}
           first={dim === "campaign" ? t("کمپین") : "Source / Medium"}
           label={(r) => (
@@ -84,23 +102,24 @@ export default async function LeadReportsPage({ searchParams }: { searchParams: 
 
       <section className="mt-8">
         <h2 className="text-sm font-bold text-purple-900">{t("به تفکیک مسئول")}</h2>
-        <KpiTable rows={operators.map((o) => ({ ...o, key: o.owner }))} first={t("مسئول")} label={(r) => <bdi>{r.key}</bdi>} />
+        <KpiTable sp={raw} ns="o." rows={operators.map((o) => ({ ...o, key: o.owner }))} first={t("مسئول")} label={(r) => <bdi>{r.key}</bdi>} />
       </section>
 
       <section className="mt-8">
         <h2 className="text-sm font-bold text-purple-900">{t("به تفکیک نوع قرارداد")}</h2>
+        <ColumnFilterChips ns="y." labels={typeLabels} />
         <div className="mt-3 overflow-x-auto rounded-xl border border-border bg-white">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-xs text-secondary">
-                <th className="px-4 py-3 text-start font-medium">{t("نوع قرارداد")}</th>
-                <th className="px-4 py-3 text-start font-medium">{t("سرنخ")}</th>
-                <th className="px-4 py-3 text-start font-medium">{t("قرارداد شد")}</th>
-                <th className="px-4 py-3 text-start font-medium">{t("نرخ تبدیل")}</th>
+                <ColumnHeader ns="y." col="type" label={typeLabels.type} values={typeTable.values.type} />
+                <ColumnHeader ns="y." col="leads" kind="number" label={typeLabels.leads} values={typeTable.values.leads} />
+                <ColumnHeader ns="y." col="converted" kind="number" label={typeLabels.converted} values={typeTable.values.converted} />
+                <ColumnHeader ns="y." col="rate" kind="number" label={typeLabels.rate} values={typeTable.values.rate} />
               </tr>
             </thead>
             <tbody>
-              {types.map((ty) => (
+              {typeTable.rows.map((ty) => (
                 <tr key={ty.type} className="border-b border-border last:border-0">
                   <td className="px-4 py-2.5 text-body">
                     <bdi>{tn(ty.type)}</bdi>
@@ -119,27 +138,58 @@ export default async function LeadReportsPage({ searchParams }: { searchParams: 
 }
 
 /** The KPI columns, the same for every dimension. */
-async function KpiTable({ rows, first, label }: { rows: KpiRow[]; first: string; label: (r: KpiRow) => React.ReactNode }) {
+async function KpiTable({ rows: all, first, label, sp, ns }: { rows: KpiRow[]; first: string; label: (r: KpiRow) => React.ReactNode; sp: Raw; ns: string }) {
   const { t, intl } = await getOpsI18n();
   const fa = (n: number) => n.toLocaleString(intl);
   const pct = (a: number, b: number) => (b ? t("{n}٪", { n: fa(Math.round((a / b) * 100)) }) : "—");
   const hours = (h: number | null) => (h === null ? "—" : h < 48 ? t("{n} ساعت", { n: fa(Math.round(h)) }) : t("{n} روز", { n: fa(Math.round(h / 24)) }));
-  const th = "px-4 py-3 text-start font-medium";
   const td = "px-4 py-2.5 tabular-nums";
+  const rate = (a: number, b: number) => (b ? Math.round((a / b) * 100) : null);
+  const table = memoryTable(
+    sp,
+    {
+      key: { get: (r) => (r.fallback !== undefined ? `${r.key} · ${r.fallback ?? "—"}` : r.key) },
+      leads: { get: (r) => r.leads, kind: "number" },
+      converted: { get: (r) => r.converted, kind: "number" },
+      rate: { get: (r) => rate(r.converted, r.leads), kind: "number" },
+      closed: { get: (r) => r.closed, kind: "number" },
+      open: { get: (r) => r.open, kind: "number" },
+      called: { get: (r) => rate(r.called, r.leads), kind: "number" },
+      firstCall: { get: (r) => (r.medianFirstCallHours === null ? null : Math.round(r.medianFirstCallHours)), kind: "number" },
+      toContract: { get: (r) => (r.medianDaysToContract === null ? null : Math.round(r.medianDaysToContract)), kind: "number" },
+    },
+    all,
+    ns,
+  );
+  const rows = table.rows;
+  const labels = {
+    key: first,
+    leads: t("سرنخ"),
+    converted: t("قرارداد شد"),
+    rate: t("نرخ تبدیل"),
+    closed: t("بسته شد"),
+    open: t("باز"),
+    called: t("با تماس ثبت‌شده"),
+    firstCall: t("تا اولین تماس (میانه)"),
+    toContract: t("تا قرارداد (میانه)"),
+  };
+  const col = (c: keyof typeof labels) => <ColumnHeader ns={ns} col={c} kind={c === "key" ? "text" : "number"} label={labels[c]} values={table.values[c]} />;
   return (
+    <>
+    <ColumnFilterChips ns={ns} labels={labels} />
     <div className="mt-3 overflow-x-auto rounded-xl border border-border bg-white">
       <table className="w-full min-w-[820px] text-sm">
         <thead>
           <tr className="border-b border-border text-xs text-secondary">
-            <th className={th}>{first}</th>
-            <th className={th}>{t("سرنخ")}</th>
-            <th className={th}>{t("قرارداد شد")}</th>
-            <th className={th}>{t("نرخ تبدیل")}</th>
-            <th className={th}>{t("بسته شد")}</th>
-            <th className={th}>{t("باز")}</th>
-            <th className={th}>{t("با تماس ثبت‌شده")}</th>
-            <th className={th}>{t("تا اولین تماس (میانه)")}</th>
-            <th className={th}>{t("تا قرارداد (میانه)")}</th>
+            {col("key")}
+            {col("leads")}
+            {col("converted")}
+            {col("rate")}
+            {col("closed")}
+            {col("open")}
+            {col("called")}
+            {col("firstCall")}
+            {col("toContract")}
           </tr>
         </thead>
         <tbody>
@@ -166,5 +216,6 @@ async function KpiTable({ rows, first, label }: { rows: KpiRow[]; first: string;
         </tbody>
       </table>
     </div>
+    </>
   );
 }

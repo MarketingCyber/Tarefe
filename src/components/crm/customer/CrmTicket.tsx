@@ -1,3 +1,4 @@
+import { Panel } from "@/components/crm/Panel";
 import Link from "next/link";
 import { CrmEditPanel } from "@/components/crm/customer/CrmEditPanel";
 import { writeMode } from "@/lib/dynamics/write";
@@ -115,8 +116,7 @@ export async function CrmTicket({ id, history }: { id: string; history?: string 
 
       <div className="mt-4 grid gap-4 @3xl:grid-cols-3">
         <div className="space-y-4 @3xl:col-span-2">
-          <section className="rounded-2xl border border-border bg-white p-4">
-            <h2 className="text-sm font-bold text-purple-900">{t("شرح درخواست")}</h2>
+          <Panel title={t("شرح درخواست")}>
             <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-body [overflow-wrap:anywhere]">{description || t("شرحی ثبت نشده.")}</p>
             {operatorNote && (
               <>
@@ -124,10 +124,9 @@ export async function CrmTicket({ id, history }: { id: string; history?: string 
                 <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-body [overflow-wrap:anywhere]">{operatorNote}</p>
               </>
             )}
-          </section>
+          </Panel>
 
-          <section className="rounded-2xl border border-border bg-white p-4">
-            <h2 className="text-sm font-bold text-purple-900">{t("تاریخچه ({n})", { n: historyAll.length.toLocaleString(intl) })}</h2>
+          <Panel title={t("تاریخچه ({n})", { n: historyAll.length.toLocaleString(intl) })}>
             {writeMode() !== "off" && (
               <div className="mt-3">
                 <AddNoteForm entity="incident" id={record.crmId} returnPath={self} dry={writeMode() === "dry"} />
@@ -157,13 +156,12 @@ export async function CrmTicket({ id, history }: { id: string; history?: string 
             ) : (
               <p className="mt-3 text-sm text-secondary">{t("موردی وجود ندارد.")}</p>
             )}
-          </section>
+          </Panel>
         </div>
 
         {others.length > 0 && (
           <div className="space-y-4">
-            <section className="rounded-2xl border border-border bg-white p-4">
-              <h2 className="mb-3 text-sm font-bold text-purple-900">{t("سوابق مرتبط")}</h2>
+            <Panel title={t("سوابق مرتبط")}>
               <div className="space-y-4">
                 {others.map(([entity, rows]) => (
                   <div key={entity}>
@@ -185,7 +183,7 @@ export async function CrmTicket({ id, history }: { id: string; history?: string 
                   </div>
                 ))}
               </div>
-            </section>
+            </Panel>
           </div>
         )}
       </div>

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { bulkLeadsAction, type BulkResult } from "@/lib/crm/crm-write-actions";
 
 import { useOpsI18n } from "@/lib/ops-i18n/client";
+import { ColumnHeader } from "@/components/crm/ColumnMenu";
 /**
  * Open leads with checkboxes and one action bar for the selected ones: assign, set stage / follow-up, or close with a
  * reason (at most 50 at a time; each is written to the old CRM, failures are listed).
@@ -30,6 +31,7 @@ const TIER_CLASS = { hot: "bg-danger-bg text-danger", warm: "bg-warning-bg text-
 
 export function BulkLeads({
   rows,
+  values,
   users,
   stages,
   reasons,
@@ -39,6 +41,8 @@ export function BulkLeads({
   dry,
 }: {
   rows: BulkRow[];
+  /** Checklist values of the column menus (the page filters / sorts the rows, lib/crm/table-query.ts). */
+  values?: Record<string, { v: string; n: number }[]>;
   users: { id: string; name: string }[];
   stages: Option[];
   reasons: Option[];
@@ -155,11 +159,11 @@ export function BulkLeads({
                   />
                 </th>
               )}
-              <th className="px-3 py-3 text-start font-medium">{t("نام")}</th>
-              <th className="px-3 py-3 text-start font-medium">{t("امتیاز")}</th>
-              <th className="px-3 py-3 text-start font-medium">{t("منتظر")}</th>
-              <th className="px-3 py-3 text-start font-medium">{t("مرحله")}</th>
-              <th className="px-3 py-3 text-start font-medium">{t("مسئول")}</th>
+              <ColumnHeader col="name" label={t("نام")} values={values?.name} />
+              <ColumnHeader col="score" kind="number" label={t("امتیاز")} values={values?.score} />
+              <ColumnHeader col="waiting" label={t("منتظر")} values={values?.waiting} />
+              <ColumnHeader col="stage" label={t("مرحله")} values={values?.stage} />
+              <ColumnHeader col="owner" label={t("مسئول")} values={values?.owner} />
             </tr>
           </thead>
           <tbody>

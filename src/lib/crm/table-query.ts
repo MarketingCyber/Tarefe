@@ -206,3 +206,81 @@ export function withTable(ts: TableState | null, params: URLSearchParams) {
   for (const [k, v] of ts?.params ?? []) params.append(k, v);
   return params;
 }
+
+/**
+ * The same column menus for a list that is already loaded in full on the server (site contracts, reports, team …):
+ * filters and sorts the rows here, and gives each column its checklist values. `ns` prefixes the URL keys when a page
+ * has several such tables (e.g. "k1." → `k1.s`, `k1.v_owner`).
+ */
+export type MemCol<R> = { get: (r: R) => string | number | Date | boolean | null | undefined; kind?: "text" | "date" | "number" };
+type MemVal = string | number | Date | boolean | null | undefined;
+const berlinDay = (d: Date) => d.toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
+const asText = (v: MemVal) => (v === null || v === undefined || v === "" ? BLANK : v instanceof Date ? berlinDay(v) : String(v).trim() || BLANK);
+
+export function memoryTable<R>(sp: Search, cols: Record<string, MemCol<R>>, rows: R[], ns = "") {
+  const get = (k: string) => list(sp[`${ns}${k}`]);
+  const s = get("s")[0];
+  const sortCol = s?.replace(/^-/, "");
+  const sort = sortCol && cols[sortCol] ? { col: sortCol, desc: s!.startsWith("-") } : null;
+  const params: [string, string][] = sort ? [[`${ns}s`, s!]] : [];
+
+  // Checklist values (text / number columns) from all rows, most frequent first.
+  const values: Record<string, { v: string; n: number }[]> = {};
+  for (const [c, col] of Object.entries(cols)) {
+    if (col.kind === "date") continue;
+    const counts = new Map<string, number>();
+    for (const r of rows) {
+      const v = asText(col.get(r));
+      counts.set(v, (counts.get(v) ?? 0) + 1);
+    }
+    values[c] = [...counts].map(([v, n]) => ({ v, n })).sort((a, b) => b.n - a.n || a.v.localeCompare(b.v));
+  }
+
+  let out = rows;
+  let filtered = false;
+  for (const [c, col] of Object.entries(cols)) {
+    const vals = get(`v_${c}`);
+    const contains = get(`c_${c}`)[0]?.trim().toLowerCase();
+    const from = get(`f_${c}`)[0];
+    const to = get(`t_${c}`)[0];
+    if (vals.length) {
+      const set = new Set(vals);
+      out = out.filter((r) => set.has(asText(col.get(r))));
+      vals.forEach((v) => params.push([`${ns}v_${c}`, v]));
+    }
+    if (contains) {
+      out = out.filter((r) => asText(col.get(r)).toLowerCase().includes(contains));
+      params.push([`${ns}c_${c}`, contains]);
+    }
+    if (col.kind === "date" && (isDate(from) || isDate(to))) {
+      out = out.filter((r) => {
+        const v = col.get(r);
+        const d = v instanceof Date ? berlinDay(v) : typeof v === "string" && v ? berlinDay(new Date(v)) : null;
+        return !!d && (!isDate(from) || d >= from!) && (!isDate(to) || d <= to!);
+      });
+      if (isDate(from)) params.push([`${ns}f_${c}`, from!]);
+      if (isDate(to)) params.push([`${ns}t_${c}`, to!]);
+    }
+    filtered ||= !!(vals.length || contains || isDate(from) || isDate(to));
+  }
+
+  if (sort) {
+    const col = cols[sort.col];
+    const key = (r: R): number | string | null => {
+      const v = col.get(r);
+      if (v === null || v === undefined || v === "") return null;
+      if (v instanceof Date) return v.getTime();
+      if (typeof v === "number") return v;
+      if (typeof v === "boolean") return v ? 1 : 0;
+      return col.kind === "date" ? Date.parse(v) : String(v);
+    };
+    const dir = sort.desc ? -1 : 1;
+    out = [...out].sort((a, b) => {
+      const x = key(a);
+      const y = key(b);
+      if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1; // empty last either way
+      return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "fa")) * dir;
+    });
+  }
+  return { rows: out, values, params, filtered, sorted: !!sort, total: out.length };
+}

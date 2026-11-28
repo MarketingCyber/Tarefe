@@ -13,11 +13,24 @@ import { useOpsI18n } from "@/lib/ops-i18n/client";
  * (lib/crm/table-query.ts reads it on the server), so the whole list is sorted and filtered, not just this page.
  */
 const BLANK = "∅";
-type Props = { table: string; col: string; label: string; kind?: "text" | "date"; className?: string };
+type Value = { v: string; n: number };
+type Props = {
+  /** Old-CRM list id (values are loaded from the database); omit for a list whose `values` are passed in. */
+  table?: string;
+  col: string;
+  label: string;
+  kind?: "text" | "date" | "number";
+  /** URL prefix when a page has more than one such table (lib/crm/table-query.ts `memoryTable`). */
+  ns?: string;
+  /** The checklist values, for lists already loaded in full on the server. */
+  values?: Value[];
+  className?: string;
+};
+const keys = (ns: string, col: string) => ({ s: `${ns}s`, v: `${ns}v_${col}`, c: `${ns}c_${col}`, f: `${ns}f_${col}`, t: `${ns}t_${col}` });
 
 export function ColumnHeader({ className = "", ...props }: Props) {
   const sp = useSearchParams();
-  const sort = sp.get("s");
+  const sort = sp.get(`${props.ns ?? ""}s`);
   const sorted = sort === props.col ? "ascending" : sort === `-${props.col}` ? "descending" : undefined;
   return (
     <th className={`px-4 py-3 text-start font-medium ${className}`} aria-sort={sorted}>
@@ -27,7 +40,7 @@ export function ColumnHeader({ className = "", ...props }: Props) {
 }
 
 /** The label + menu button without the <th> (for a header cell that holds two sortable fields). */
-export function ColumnHeaderInline({ table, col, label, kind = "text" }: Omit<Props, "className">) {
+export function ColumnHeaderInline({ table, col, label, kind = "text", ns = "", values }: Omit<Props, "className">) {
   const { t, dir } = useOpsI18n();
   const sp = useSearchParams();
   const router = useRouter();
@@ -37,19 +50,20 @@ export function ColumnHeaderInline({ table, col, label, kind = "text" }: Omit<Pr
   const setOpen = (o: boolean) => !o && setAnchor(null);
   const [pending, start] = useTransition();
 
-  const sort = sp.get("s");
+  const k = keys(ns, col);
+  const sort = sp.get(k.s);
   const sorted = sort === col ? "asc" : sort === `-${col}` ? "desc" : null;
-  const filtered = sp.getAll(`v_${col}`).length > 0 || !!sp.get(`c_${col}`) || !!sp.get(`f_${col}`) || !!sp.get(`t_${col}`);
+  const filtered = sp.getAll(k.v).length > 0 || !!sp.get(k.c) || !!sp.get(k.f) || !!sp.get(k.t);
 
   const go = (patch: (p: URLSearchParams) => void) => {
     const p = new URLSearchParams(sp.toString());
-    p.delete("page");
+    p.delete(`${ns}page`);
     patch(p);
     const qs = p.toString();
     setOpen(false);
     start(() => router.push(`${pathname}${qs ? `?${qs}` : ""}`, { scroll: false }));
   };
-  const clearCol = (p: URLSearchParams) => ["v_", "c_", "f_", "t_"].forEach((k) => p.delete(`${k}${col}`));
+  const clearCol = (p: URLSearchParams) => [k.v, k.c, k.f, k.t].forEach((key) => p.delete(key));
 
   return (
     <>
@@ -76,30 +90,31 @@ export function ColumnHeaderInline({ table, col, label, kind = "text" }: Omit<Pr
       {open && (
         <Menu anchor={anchor} dir={dir} onClose={() => setOpen(false)}>
           <div className="space-y-0.5 border-b border-border pb-2">
-            <MenuButton active={sorted === "asc"} onClick={() => go((p) => p.set("s", col))}>
+            <MenuButton active={sorted === "asc"} onClick={() => go((p) => p.set(k.s, col))}>
               <SortAscending size={16} aria-hidden />
-              {kind === "date" ? t("قدیمی‌ترین اول") : t("مرتب‌سازی الف → ی / A → Z")}
+              {kind === "date" ? t("قدیمی‌ترین اول") : kind === "number" ? t("کوچک‌ترین اول") : t("مرتب‌سازی الف → ی / A → Z")}
             </MenuButton>
-            <MenuButton active={sorted === "desc"} onClick={() => go((p) => p.set("s", `-${col}`))}>
+            <MenuButton active={sorted === "desc"} onClick={() => go((p) => p.set(k.s, `-${col}`))}>
               <SortDescending size={16} aria-hidden />
-              {kind === "date" ? t("جدیدترین اول") : t("مرتب‌سازی ی → الف / Z → A")}
+              {kind === "date" ? t("جدیدترین اول") : kind === "number" ? t("بزرگ‌ترین اول") : t("مرتب‌سازی ی → الف / Z → A")}
             </MenuButton>
             {sorted && (
-              <MenuButton onClick={() => go((p) => p.delete("s"))}>
+              <MenuButton onClick={() => go((p) => p.delete(k.s))}>
                 <X size={16} aria-hidden />
                 {t("حذف مرتب‌سازی")}
               </MenuButton>
             )}
           </div>
           {kind === "date" ? (
-            <DateFilter sp={sp} col={col} onApply={(from, to) => go((p) => (clearCol(p), from && p.set(`f_${col}`, from), to && p.set(`t_${col}`, to)))} onClear={() => go(clearCol)} />
+            <DateFilter initialFrom={sp.get(k.f) ?? ""} initialTo={sp.get(k.t) ?? ""} onApply={(from, to) => go((p) => (clearCol(p), from && p.set(k.f, from), to && p.set(k.t, to)))} onClear={() => go(clearCol)} />
           ) : (
             <ValueFilter
               table={table}
               col={col}
-              initial={sp.getAll(`v_${col}`)}
-              initialText={sp.get(`c_${col}`) ?? ""}
-              onApply={(values, text) => go((p) => (clearCol(p), values.forEach((v) => p.append(`v_${col}`, v)), !values.length && text && p.set(`c_${col}`, text)))}
+              given={values}
+              initial={sp.getAll(k.v)}
+              initialText={sp.get(k.c) ?? ""}
+              onApply={(picked, text) => go((p) => (clearCol(p), picked.forEach((v) => p.append(k.v, v)), !picked.length && text && p.set(k.c, text)))}
               onClear={() => go(clearCol)}
             />
           )}
@@ -171,13 +186,15 @@ function MenuButton({ active, onClick, children }: { active?: boolean; onClick: 
 function ValueFilter({
   table,
   col,
+  given,
   initial,
   initialText,
   onApply,
   onClear,
 }: {
-  table: string;
+  table?: string;
   col: string;
+  given?: Value[];
   initial: string[];
   initialText: string;
   onApply: (values: string[], text: string) => void;
@@ -185,17 +202,21 @@ function ValueFilter({
 }) {
   const { t, intl } = useOpsI18n();
   const [search, setSearch] = useState(initialText);
-  const [values, setValues] = useState<{ v: string; n: number }[] | null>(null);
+  const [loaded, setValues] = useState<Value[] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set(initial));
+  // Values passed in (a list loaded in full) are filtered here; otherwise asked from the database as the user types.
+  const q = search.trim().toLowerCase();
+  const values = given ? given.filter((v) => !q || v.v.toLowerCase().includes(q)).slice(0, 300) : loaded;
 
   useEffect(() => {
+    if (given || !table) return;
     let live = true;
     const id = setTimeout(() => columnValues(table, col, search).then((v) => live && setValues(v)), search ? 250 : 0);
     return () => {
       live = false;
       clearTimeout(id);
     };
-  }, [table, col, search]);
+  }, [given, table, col, search]);
 
   const allShown = !!values?.length && values.every((v) => picked.has(v.v));
   const toggle = (v: string) =>
@@ -253,10 +274,10 @@ function ValueFilter({
   );
 }
 
-function DateFilter({ sp, col, onApply, onClear }: { sp: URLSearchParams; col: string; onApply: (from: string, to: string) => void; onClear: () => void }) {
+function DateFilter({ initialFrom, initialTo, onApply, onClear }: { initialFrom: string; initialTo: string; onApply: (from: string, to: string) => void; onClear: () => void }) {
   const { t } = useOpsI18n();
-  const [from, setFrom] = useState(sp.get(`f_${col}`) ?? "");
-  const [to, setTo] = useState(sp.get(`t_${col}`) ?? "");
+  const [from, setFrom] = useState(initialFrom);
+  const [to, setTo] = useState(initialTo);
   return (
     <form
       className="space-y-2 pt-2"
@@ -293,32 +314,33 @@ function Footer({ onClear }: { onClear: () => void }) {
 }
 
 /** Active column filters as chips above a list, each removable, plus "clear all". */
-export function ColumnFilterChips({ labels }: { labels: Record<string, string> }) {
+export function ColumnFilterChips({ labels, ns = "" }: { labels: Record<string, string>; ns?: string }) {
   const { t } = useOpsI18n();
   const sp = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const active = Object.keys(labels).filter((c) => sp.getAll(`v_${c}`).length || sp.get(`c_${c}`) || sp.get(`f_${c}`) || sp.get(`t_${c}`));
-  const sort = sp.get("s");
+  const k = (c: string) => keys(ns, c);
+  const active = Object.keys(labels).filter((c) => sp.getAll(k(c).v).length || sp.get(k(c).c) || sp.get(k(c).f) || sp.get(k(c).t));
+  const sort = sp.get(`${ns}s`);
   const sortCol = sort?.replace(/^-/, "");
   if (!active.length && !(sortCol && labels[sortCol])) return null;
   const push = (patch: (p: URLSearchParams) => void) => {
     const p = new URLSearchParams(sp.toString());
-    p.delete("page");
+    p.delete(`${ns}page`);
     patch(p);
     router.push(`${pathname}?${p.toString()}`, { scroll: false });
   };
-  const drop = (c: string) => (p: URLSearchParams) => ["v_", "c_", "f_", "t_"].forEach((k) => p.delete(`${k}${c}`));
+  const drop = (c: string) => (p: URLSearchParams) => [k(c).v, k(c).c, k(c).f, k(c).t].forEach((key) => p.delete(key));
   const describe = (c: string) => {
-    const v = sp.getAll(`v_${c}`);
+    const v = sp.getAll(k(c).v);
     if (v.length) return v.length === 1 ? (v[0] === BLANK ? t("(خالی)") : v[0]) : t("{n} مقدار", { n: v.length });
-    if (sp.get(`c_${c}`)) return t("شامل «{q}»", { q: sp.get(`c_${c}`) });
-    return [sp.get(`f_${c}`), sp.get(`t_${c}`)].map((d) => d ?? "…").join(" → ");
+    if (sp.get(k(c).c)) return t("شامل «{q}»", { q: sp.get(k(c).c) });
+    return [sp.get(k(c).f), sp.get(k(c).t)].map((d) => d ?? "…").join(" → ");
   };
   return (
     <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
       {sortCol && labels[sortCol] && (
-        <Chip onRemove={() => push((p) => p.delete("s"))}>
+        <Chip onRemove={() => push((p) => p.delete(`${ns}s`))}>
           {sort!.startsWith("-") ? <ArrowDown size={11} aria-hidden /> : <ArrowUp size={11} aria-hidden />}
           {labels[sortCol]}
         </Chip>
@@ -329,7 +351,7 @@ export function ColumnFilterChips({ labels }: { labels: Record<string, string> }
           {labels[c]}: <bdi className="max-w-48 truncate">{describe(c)}</bdi>
         </Chip>
       ))}
-      <button type="button" onClick={() => push((p) => (p.delete("s"), Object.keys(labels).forEach((c) => drop(c)(p))))} className="px-1 font-medium text-secondary hover:text-purple-600">
+      <button type="button" onClick={() => push((p) => (p.delete(`${ns}s`), Object.keys(labels).forEach((c) => drop(c)(p))))} className="px-1 font-medium text-secondary hover:text-purple-600">
         {t("حذف همه فیلترهای ستون‌ها")}
       </button>
     </div>

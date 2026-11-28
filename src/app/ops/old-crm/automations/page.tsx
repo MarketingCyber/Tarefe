@@ -1,3 +1,5 @@
+import { ColumnFilterChips, ColumnHeader } from "@/components/crm/ColumnMenu";
+import { memoryTable } from "@/lib/crm/table-query";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
@@ -21,12 +23,14 @@ const STATE_FA: Record<string, string> = { "0": "فعال", "1": "Won", "2": "پ
 const FIELD_FA: Record<string, string> = { variant: "نسخه تسک", ownerId: "مسئول", customerId: "مشتری" };
 const VARIANT_FA: Record<string, string> = { aktuell: "Aktuell", "aktuell-t": "Aktuell T" };
 
-export default async function AutomationsPage({ searchParams }: { searchParams: Promise<{ a?: string; day?: string }> }) {
+export default async function AutomationsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { t, intl } = await getOpsI18n();
   const pct = (part: number, whole: number) => (whole ? t("{n}٪", { n: Math.round((part / whole) * 100).toLocaleString(intl) }) : "—");
   const session = await auth();
   if (!canAccessPipeline(session?.user?.role)) redirect("/ops");
-  const { a, day } = await searchParams;
+  const sp = await searchParams;
+  const a = typeof sp.a === "string" ? sp.a : undefined;
+  const day = typeof sp.day === "string" ? sp.day : undefined;
   const automation = AUTOMATIONS.find((x) => x.key === a) ?? AUTOMATIONS[0];
 
   const runs = await prisma.automationRun.findMany({ where: { automation: automation.key }, orderBy: { day: "desc" }, take: 45 });
@@ -46,6 +50,28 @@ export default async function AutomationsPage({ searchParams }: { searchParams: 
       { expected: 0, matched: 0, issues: 0 },
     );
   const liveTotals = totals(live);
+  const res = (r: (typeof runs)[number]) => r.result as RunResult | null;
+  const table = memoryTable(
+    sp,
+    {
+      day: { get: (r) => r.day },
+      planned: { get: (r) => (r.expected as Action[]).length, kind: "number" },
+      matched: { get: (r) => res(r)?.matched.length ?? null, kind: "number" },
+      mismatched: { get: (r) => res(r)?.mismatched.length ?? null, kind: "number" },
+      missing: { get: (r) => res(r)?.missing.length ?? null, kind: "number" },
+      extra: { get: (r) => res(r)?.extra.length ?? null, kind: "number" },
+      rate: {
+        get: (r) => {
+          const x = res(r);
+          const all = (r.expected as Action[]).length + (x?.extra.length ?? 0);
+          return x && all ? Math.round((x.matched.length / all) * 100) : null;
+        },
+        kind: "number",
+      },
+    },
+    runs,
+  );
+  const labels = { day: t("روز"), planned: t("برنامه ما"), matched: t("مطابق"), mismatched: t("متفاوت"), missing: t("Dynamics انجام نداد"), extra: t("فقط Dynamics"), rate: t("تطابق") };
 
   return (
     <div className="container-page py-8">
@@ -83,21 +109,22 @@ export default async function AutomationsPage({ searchParams }: { searchParams: 
         </p>
       </div>
 
-      <div className="mt-5 overflow-x-auto rounded-xl border border-border bg-white">
+      <ColumnFilterChips labels={labels} />
+      <div className="mt-4 overflow-x-auto rounded-xl border border-border bg-white">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border text-xs text-secondary">
-              <th className="px-4 py-3 text-start font-medium">{t("روز")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("برنامه ما")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("مطابق")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("متفاوت")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("Dynamics انجام نداد")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("فقط Dynamics")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("تطابق")}</th>
+              <ColumnHeader col="day" label={labels.day} values={table.values.day} />
+              <ColumnHeader col="planned" kind="number" label={labels.planned} values={table.values.planned} />
+              <ColumnHeader col="matched" kind="number" label={labels.matched} values={table.values.matched} />
+              <ColumnHeader col="mismatched" kind="number" label={labels.mismatched} values={table.values.mismatched} />
+              <ColumnHeader col="missing" kind="number" label={labels.missing} values={table.values.missing} />
+              <ColumnHeader col="extra" kind="number" label={labels.extra} values={table.values.extra} />
+              <ColumnHeader col="rate" kind="number" label={labels.rate} values={table.values.rate} />
             </tr>
           </thead>
           <tbody>
-            {runs.map((r) => {
+            {table.rows.map((r) => {
               const res = r.result as RunResult | null;
               const expected = (r.expected as Action[]).length;
               return (

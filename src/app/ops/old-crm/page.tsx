@@ -1,3 +1,5 @@
+import { ColumnFilterChips, ColumnHeader } from "@/components/crm/ColumnMenu";
+import { memoryTable } from "@/lib/crm/table-query";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
@@ -16,7 +18,7 @@ import { getOpsI18n } from "@/lib/ops-i18n/server";
 export const dynamic = "force-dynamic";
 
 
-export default async function OldCrmPage() {
+export default async function OldCrmPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { t, intl } = await getOpsI18n();
   const fmt = (d: Date | null) => (d ? new Intl.DateTimeFormat(intl, { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" }).format(d) : "—");
   const session = await auth();
@@ -33,6 +35,29 @@ export default async function OldCrmPage() {
   const check = Object.fromEntries(checks.map((c) => [c.entity, c]));
   const checkedOk = checks.filter((c) => !c.error && c.live === c.mirror && c.mismatched === 0).length;
   const lastCheck = checks.reduce<Date | null>((d, c) => (!d || c.ranAt > d ? c.ranAt : d), null);
+  const statusOf = (name: string) => {
+    const s = state[name];
+    return !s ? t("هنوز شروع نشده") : s.lastError ? `${t("خطا:")} ${s.lastError.slice(0, 80)}` : s.nextLink ? t("در حال کپی…") : t("به‌روز");
+  };
+  const checkOf = (name: string) => {
+    const c = check[name];
+    if (!c) return null;
+    if (c.error) return t("بررسی نشد:");
+    const bad = (c.details as unknown[] | null)?.length ?? 0;
+    return c.live === c.mirror && !bad ? t("تعداد یکسان") : t("اختلاف");
+  };
+  const table = memoryTable(
+    await searchParams,
+    {
+      table: { get: (tb) => t(TABLE_LABELS[tb.name] ?? tb.name) },
+      records: { get: (tb) => count[tb.name] ?? 0, kind: "number" },
+      synced: { get: (tb) => state[tb.name]?.lastSuccessAt ?? null, kind: "date" },
+      status: { get: (tb) => statusOf(tb.name) },
+      check: { get: (tb) => checkOf(tb.name) },
+    },
+    [...CRM_TABLES],
+  );
+  const labels = { table: t("جدول"), records: t("رکوردها"), synced: t("آخرین همگام‌سازی موفق"), status: t("وضعیت"), check: t("بررسی تطبیق") };
 
   return (
     <div className="container-page py-8">
@@ -55,21 +80,22 @@ export default async function OldCrmPage() {
         {files.copied < files.expected ? t(" — کپی ادامه دارد") : ""}
       </p>
 
-      <div className="mt-6 overflow-x-auto rounded-xl border border-border bg-white">
+      <ColumnFilterChips labels={labels} />
+      <div className="mt-4 overflow-x-auto rounded-xl border border-border bg-white">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border text-xs text-secondary">
-              <th className="px-4 py-3 text-start font-medium">{t("جدول")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("رکوردها")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("آخرین همگام‌سازی موفق")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("وضعیت")}</th>
-              <th className="px-4 py-3 text-start font-medium">{t("بررسی تطبیق")}</th>
+              <ColumnHeader col="table" label={labels.table} values={table.values.table} />
+              <ColumnHeader col="records" kind="number" label={labels.records} values={table.values.records} />
+              <ColumnHeader col="synced" kind="date" label={labels.synced} />
+              <ColumnHeader col="status" label={labels.status} values={table.values.status} />
+              <ColumnHeader col="check" label={labels.check} values={table.values.check} />
             </tr>
           </thead>
           <tbody>
-            {CRM_TABLES.map((tb) => {
+            {table.rows.map((tb) => {
               const s = state[tb.name];
-              const status = !s ? t("هنوز شروع نشده") : s.lastError ? `${t("خطا:")} ${s.lastError.slice(0, 80)}` : s.nextLink ? t("در حال کپی…") : t("به‌روز");
+              const status = statusOf(tb.name);
               return (
                 <tr key={tb.name} className="border-b border-border last:border-0">
                   <td className="px-4 py-3">

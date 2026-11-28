@@ -1,3 +1,4 @@
+import { Panel } from "@/components/crm/Panel";
 import { notFound, redirect } from "next/navigation";
 import { CrmEditPanel } from "@/components/crm/customer/CrmEditPanel";
 import { CustomerLinkForm, CustomerLinkStatus } from "@/components/crm/customer/CustomerLinkForms";
@@ -428,8 +429,7 @@ export default async function CustomerDetailPage({
         </div>
 
         <div className="space-y-6">
-          <div className="rounded-2xl border border-border bg-white p-4">
-            <h2 className="mb-4 text-sm font-bold text-purple-900">{t("تسک‌ها")}</h2>
+          <Panel title={t("تسک‌ها")}>
             {account && (
               <>
                 <div className="mb-4">
@@ -466,11 +466,10 @@ export default async function CustomerDetailPage({
                 )}
               </div>
             )}
-          </div>
+          </Panel>
 
           {contact && (
-            <div className="rounded-2xl border border-border bg-white p-4">
-              <h2 className="text-sm font-bold text-purple-900">{t("امتیازها")}</h2>
+            <Panel title={t("امتیازها")}>
               <p className="mt-1 text-2xl font-bold tabular-nums text-purple-900">{(totalPoints ?? 0).toLocaleString(intl)}</p>
               {points.length > 0 && (
                 <ul className="mt-3 space-y-1.5 text-sm">
@@ -479,12 +478,11 @@ export default async function CustomerDetailPage({
                   ))}
                 </ul>
               )}
-            </div>
+            </Panel>
           )}
 
           {others.length > 0 && (
-            <div className="rounded-2xl border border-border bg-white p-4">
-              <h2 className="mb-3 text-sm font-bold text-purple-900">{t("سایر سوابق در CRM قدیم")}</h2>
+            <Panel title={t("سایر سوابق در CRM قدیم")}>
               <div className="space-y-4">
                 {others.map(([entity, rows]) => (
                   <div key={entity}>
@@ -503,12 +501,11 @@ export default async function CustomerDetailPage({
                   </div>
                 ))}
               </div>
-            </div>
+            </Panel>
           )}
 
           {account && account.conversations.length > 0 && (
-            <div className="rounded-2xl border border-border bg-white p-4">
-              <h2 className="mb-3 text-sm font-bold text-purple-900">{t("گفتگوهای اپ")}</h2>
+            <Panel title={t("گفتگوهای اپ")}>
               <ul className="space-y-1.5">
                 {account.conversations.map((cv) => (
                   <li key={cv.id}>
@@ -518,14 +515,13 @@ export default async function CustomerDetailPage({
                   </li>
                 ))}
               </ul>
-            </div>
+            </Panel>
           )}
 
           {account && (
-            <div className="rounded-2xl border border-border bg-white p-4">
-              <h2 className="mb-4 text-sm font-bold text-purple-900">{t("فعالیت‌های سایت")}</h2>
+            <Panel title={t("فعالیت‌های سایت")}>
               <ActivityTimeline entries={activityLogs} />
-            </div>
+            </Panel>
           )}
         </div>
       </div>
@@ -575,11 +571,10 @@ async function SiteContract({ ct }: { ct: { id: string; provider: string; produc
 
 function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-2xl border border-border bg-white p-4">
-      <h2 className="text-sm font-bold text-purple-900">{title}</h2>
-      {note && <p className="mb-3 mt-1 text-xs text-secondary">{note}</p>}
-      <div className={note ? "" : "mt-3"}>{children}</div>
-    </div>
+    <Panel title={title}>
+      {note && <p className="mb-3 text-xs text-secondary">{note}</p>}
+      {children}
+    </Panel>
   );
 }
 
