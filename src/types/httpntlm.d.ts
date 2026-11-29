@@ -16,6 +16,7 @@ declare module "httpntlm" {
     get(options: Options, callback: Callback): void;
     post(options: Options, callback: Callback): void;
     patch(options: Options, callback: Callback): void;
+    delete(options: Options, callback: Callback): void;
   };
   export default httpntlm;
 }

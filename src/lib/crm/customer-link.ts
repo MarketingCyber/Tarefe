@@ -232,7 +232,7 @@ async function customerRecordIds(contactId: string): Promise<string[]> {
   return [contactId, ...rows.filter((r) => lower((r.data as Data)._customerid_value) === contactId).map((r) => r.crmId.toLowerCase())];
 }
 
-type DocFields = { crmId: string; title: string; type: "LETTER" | "OTHER"; fileUrl: string; summary: string | null; contractId: string | null; uploadedAt: Date };
+type DocFields = { crmId: string; title: string; type: "LETTER" | "OTHER" | "POLICY" | "INVOICE"; fileUrl: string; summary: string | null; contractId: string | null; uploadedAt: Date };
 
 /** Received letters and the customer's own old uploads → the account's documents (see 3. at the top). */
 async function projectDocuments(userId: string, contactId: string, mine: (Row & { entity: string })[], contractIdByCrm: Map<string, string>) {
@@ -291,6 +291,22 @@ async function projectDocuments(userId: string, contactId: string, mine: (Row & 
       });
     });
   }
+
+  // Letters filed from the document inbox with «نمایش به مشتری» (2026-11-29); switched off or undone → removed below.
+  const inbox = await prisma.inboxDocument.findMany({
+    where: { status: "FILED", visibleToCustomer: true, customerCrmId: { equals: contactId, mode: "insensitive" } },
+    select: { id: true, filename: true, docType: true, insurer: true, docDate: true, storagePath: true, contractCrmId: true, filedAt: true, createdAt: true },
+  });
+  for (const d of inbox)
+    docs.push({
+      crmId: `inbox:${d.id}`,
+      title: d.docType ? `${d.docType}${d.insurer ? ` – ${d.insurer}` : ""}${d.docDate ? ` (${d.docDate})` : ""}` : d.filename,
+      type: d.docType?.startsWith("Versicherungsschein") ? "POLICY" : d.docType?.startsWith("Rechnung") ? "INVOICE" : "LETTER",
+      fileUrl: d.storagePath,
+      summary: null,
+      contractId: contractOf(d.contractCrmId),
+      uploadedAt: d.filedAt ?? d.createdAt,
+    });
 
   const existing = new Map(
     (await prisma.document.findMany({ where: { ownerId: userId, crmId: { not: null } }, select: { id: true, crmId: true } })).map((x) => [x.crmId!, x.id]),

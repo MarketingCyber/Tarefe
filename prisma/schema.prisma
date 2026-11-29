@@ -1026,6 +1026,62 @@ model CrmSyncState {
 
 // Field labels of the old CRM, per table (Dynamics attribute metadata), so /ops/old-crm shows every field under the
 // exact Persian/German label operators know from Dynamics. Refreshed by syncFieldLabels() in lib/dynamics/sync.ts.
+// «صندوق مدارک» — documents staff upload to be filed on the right customer / contract (2026-11-29, owner's spec):
+// read and matched automatically, always filed by a person's click, every filing can be undone, documents nobody
+// could be assigned to wait in «بدون صاحب». Files live in the private uploads folder (document-storage.ts).
+enum InboxStatus {
+  PENDING // matched (or not) and waiting for a person
+  UNASSIGNED // parked: nobody / unclear — handled in «بدون صاحب»
+  FILED
+  ARCHIVED // not a customer document, a duplicate, or thrown out — kept, can be restored
+}
+
+model InboxDocument {
+  id           String      @id @default(cuid())
+  filename     String
+  mime         String
+  size         Int
+  sha256       String
+  storagePath  String
+  text         String?     @db.Text
+  status       InboxStatus @default(PENDING)
+  // What the reading found
+  docType      String?
+  insurer      String?
+  docDate      String?
+  numbers      String[]    @default([])
+  // Suggestion (then the person's choice): old-CRM customer (contact) and contract (opportunity)
+  customerCrmId  String?
+  customerName   String?
+  contractCrmId  String?
+  contractName   String?
+  contractNumber String?
+  confidence     String? // number | product | customer | none
+  reason         String?
+  candidates     Json? // other possible customers [{id, name, no}]
+  duplicateOfId  String? // same file already in the inbox
+  comment        String? // staff note, e.g. why it has no owner
+  visibleToCustomer Boolean @default(false)
+  uploadedById   String
+  uploadedByName String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  // Filing in the old CRM (a note with the file); dry = CRM_WRITES not on, nothing written there
+  filedAt        DateTime?
+  filedByName    String?
+  crmNoteId      String?
+  crmTargetEntity String?
+  crmTargetId    String?
+  filedDry       Boolean @default(false)
+  revertedAt     DateTime?
+  revertedByName String?
+
+  @@index([status, createdAt])
+  @@index([sha256])
+  @@index([customerCrmId])
+  @@map("inbox_documents")
+}
+
 // A staff member's own saved filter view of a CRM list (2026-11-28, like the old CRM's personal views):
 // the list's path and its query string (column filters, sort, the page's own filters).
 model SavedView {

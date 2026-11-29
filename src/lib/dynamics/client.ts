@@ -136,3 +136,31 @@ export function crmWrite<T = Record<string, unknown>>(method: "POST" | "PATCH", 
     );
   });
 }
+
+/**
+ * DELETE one record. Used only to undo a filing from the document inbox (lib/crm/doc-inbox): the caller deletes a
+ * note that the inbox itself created, never anything else (owner's rule: nothing in Dynamics is deleted otherwise).
+ */
+export function crmDelete(path: string): Promise<void> {
+  const l = login();
+  if (!l) return Promise.reject(new CrmError(0, "Dynamics login not configured"));
+  return new Promise((resolve, reject) => {
+    httpntlm.delete(
+      {
+        url: BASE + path.replace(/^\//, ""),
+        username: l.username,
+        password: l.password,
+        domain: l.domain,
+        workstation: "",
+        ntlm_version: 2,
+        timeout: 60_000,
+        headers: { Accept: "application/json", "OData-MaxVersion": "4.0", "OData-Version": "4.0" },
+      },
+      (err: Error | null, res: { statusCode: number; body: string } | undefined) => {
+        if (err || !res) return reject(new CrmError(0, err?.message ?? "no response"));
+        if ((res.statusCode >= 200 && res.statusCode < 300) || res.statusCode === 404) return resolve();
+        reject(new CrmError(res.statusCode, res.body?.slice(0, 300) ?? ""));
+      },
+    );
+  });
+}

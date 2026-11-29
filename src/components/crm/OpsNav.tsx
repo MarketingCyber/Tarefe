@@ -36,7 +36,7 @@ import {
   Lightning,
   CaretDown,
   Database,
-  type Icon,
+  type Icon, Tray
 } from "@phosphor-icons/react";
 import { NotificationBell, type NotificationItem } from "@/components/shared/NotificationBell";
 import { canAccessPipeline, canAccessContent, canAccessAnalytics, canAccessMarketing, isAdminRole } from "@/lib/permissions";
@@ -88,6 +88,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/ops/customers", label: "مشتریان", icon: UsersThree },
       { href: "/ops/applications", label: "درخواست‌ها", icon: ClipboardText },
       { href: "/ops/contracts", label: "قراردادها", icon: FileText },
+      { href: "/ops/inbox", label: "صندوق مدارک", icon: Tray },
       { href: "/ops/conversations", label: "گفتگوهای اپ", icon: ChatsCircle, app: true },
       { href: "/ops/tickets", label: "تیکت‌ها", icon: Headset },
       { href: "/ops/referrals", label: "معرفی‌ها", icon: Gift },

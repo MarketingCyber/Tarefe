@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { crmGet, crmWrite } from "@/lib/dynamics/client";
+import { crmDelete, crmGet, crmWrite } from "@/lib/dynamics/client";
 import { mirrorReadPath, saveMirrorRecords } from "@/lib/dynamics/sync";
 
 /**
@@ -405,4 +405,66 @@ export async function qualifyLead(id: string, actor: { id: string; name: string 
   }
   await log(actor.id, "lead", id, mode === "on" ? "lead_qualified" : "lead_qualified_dry_run", `Converted to a contract by ${actor.name}${contactId ? " (existing customer)" : " (new customer)"}`);
   return { contractId, customer: contactId ? "existing" : "new" };
+}
+
+// ---- Document inbox (2026-11-29) ------------------------------------------------------------------------------------
+
+/** Subject prefix of every note the document inbox writes — undo deletes only notes that carry it. */
+export const INBOX_NOTE_PREFIX = "نامه رسیده:";
+
+/**
+ * Files one inbox document in the old CRM: a note with the file on the contract (opportunity) or the customer
+ * (contact). Returns the note's id, or null in dry mode (nothing written). Dynamics' own plugin later moves the file to
+ * cdn.tarefe.de and leaves a link in the note.
+ */
+export async function fileInboxNote(
+  entity: "opportunity" | "contact",
+  id: string,
+  file: { data: Buffer; name: string; mime: string },
+  subject: string,
+  notetext: string,
+  actor: { id: string; name: string },
+): Promise<string | null> {
+  const mode = writeMode();
+  if (mode === "off") throw new WriteRefused("نوشتن در CRM قدیم خاموش است.");
+  const target = NOTE_TARGET[entity];
+  if (!target || !GUID.test(id)) throw new WriteRefused("رکورد نامعتبر است.");
+  if (file.data.length > MAX_CRM_FILE_BYTES) throw new WriteRefused("فایل بزرگ‌تر از ۵ مگابایت است.");
+  if (!subject.startsWith(INBOX_NOTE_PREFIX)) throw new WriteRefused("عنوان یادداشت نامعتبر است.");
+  let noteId: string | null = null;
+  if (mode === "on") {
+    const created = await crmWrite("POST", "annotations", {
+      subject: subject.slice(0, 500),
+      notetext: notetext.slice(0, 2000),
+      filename: file.name.replace(/[\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 200) || "file.pdf",
+      mimetype: file.mime,
+      documentbody: file.data.toString("base64"),
+      [`${target.nav}@odata.bind`]: `/${target.set}(${id})`,
+    });
+    noteId = String(created.annotationid ?? "") || null;
+    if (noteId && GUID.test(noteId)) await saveMirrorRecords("annotation", [await crmGet<Record<string, unknown>>(mirrorReadPath("annotation", noteId))]).catch(() => {});
+  }
+  await log(actor.id, entity, id, mode === "on" ? "inbox_filed" : "inbox_filed_dry_run", `${subject} — ${file.name} by ${actor.name}`);
+  return noteId;
+}
+
+/**
+ * Undo of an inbox filing: deletes the note the inbox created — and only such a note: it must exist, carry the inbox
+ * prefix and point at the record it was filed on (owner 2026-11-29: every filing can be undone; nothing else is ever
+ * deleted in Dynamics). The mirror copy is marked deleted.
+ */
+export async function revertInboxNote(noteId: string, expected: { entity: string; id: string }, actor: { id: string; name: string }) {
+  const mode = writeMode();
+  if (mode === "off") throw new WriteRefused("نوشتن در CRM قدیم خاموش است.");
+  if (!GUID.test(noteId)) throw new WriteRefused("یادداشت نامعتبر است.");
+  if (mode === "on") {
+    const note = await crmGet<Record<string, unknown>>(`annotations(${noteId})?$select=subject,_objectid_value`).catch(() => null);
+    if (note) {
+      if (!String(note.subject ?? "").startsWith(INBOX_NOTE_PREFIX)) throw new WriteRefused("این یادداشت را صندوق مدارک نساخته؛ حذف نمی‌شود.");
+      if (String(note._objectid_value ?? "").toLowerCase() !== expected.id.toLowerCase()) throw new WriteRefused("یادداشت روی رکورد دیگری است؛ حذف نمی‌شود.");
+      await crmDelete(`annotations(${noteId})`);
+    }
+    await prisma.crmRecord.updateMany({ where: { entity: "annotation", crmId: { equals: noteId, mode: "insensitive" } }, data: { deletedAt: new Date() } });
+  }
+  await log(actor.id, expected.entity, expected.id, mode === "on" ? "inbox_reverted" : "inbox_reverted_dry_run", `Note ${noteId} undone by ${actor.name}`);
 }
