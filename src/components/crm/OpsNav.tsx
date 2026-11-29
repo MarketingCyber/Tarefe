@@ -21,7 +21,6 @@ import {
   ListChecks,
   Funnel,
   UsersThree,
-  ClipboardText,
   FileText,
   Headset,
   ChatsCircle,
@@ -86,7 +85,8 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/ops/leads/queue", label: "صف سرنخ‌ها", icon: Queue },
       { href: "/ops/calls", label: "لیست تماس امروز", icon: PhoneCall },
       { href: "/ops/customers", label: "مشتریان", icon: UsersThree },
-      { href: "/ops/applications", label: "درخواست‌ها", icon: ClipboardText },
+      // «درخواست‌ها» (/ops/applications) hidden from the menu for now (owner 2026-11-29: not used while contracts are
+      // recorded in the old CRM); the page itself still works.
       { href: "/ops/contracts", label: "قراردادها", icon: FileText },
       { href: "/ops/inbox", label: "صندوق مدارک", icon: Tray },
       { href: "/ops/conversations", label: "گفتگوهای اپ", icon: ChatsCircle, app: true },
