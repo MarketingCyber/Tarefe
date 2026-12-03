@@ -19,6 +19,8 @@ export function InboxAssign({
   contractId,
   contracts: initial,
   visible,
+  followUp,
+  outgoing,
   dry,
 }: {
   id: string;
@@ -27,6 +29,8 @@ export function InboxAssign({
   contractId: string | null;
   contracts: ContractRow[];
   visible: boolean;
+  followUp: boolean;
+  outgoing: boolean;
   dry: boolean;
 }) {
   const { t, intl } = useOpsI18n();
@@ -122,10 +126,16 @@ export function InboxAssign({
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <label className="flex items-center gap-1.5 text-xs text-body">
-          <input type="checkbox" name="visible" defaultChecked={visible} className="accent-purple-600" />
-          {t("نمایش به مشتری در اپ و پنل")}
-        </label>
+        <div className="flex flex-col gap-1">
+          <label className="flex items-center gap-1.5 text-xs text-body">
+            <input type="checkbox" name="visible" defaultChecked={visible} className="accent-purple-600" />
+            {t("نمایش به مشتری در اپ و پنل")}
+          </label>
+          <label className="flex items-center gap-1.5 text-xs text-body">
+            <input type="checkbox" name="followUp" defaultChecked={followUp && !outgoing} className="accent-purple-600" />
+            {outgoing ? t("تسک پیگیری (این نامه از خود تعرفه است)") : t("تسک پیگیری برای مسئول مشتری (فردا)")}
+          </label>
+        </div>
         <button type="submit" disabled={!person || pending} className="press rounded-full bg-purple-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-purple-900 disabled:opacity-50">
           {pending ? t("در حال ثبت…") : dry ? t("ثبت (آزمایشی)") : t("ثبت در CRM")}
         </button>

@@ -1,5 +1,3 @@
-import "server-only";
-
 /**
  * Reading an incoming document (document inbox, 2026-11-29): the text of a PDF (most insurer letters carry a text
  * layer — 241 of the first 242), then what a person would look for first: the addressee, the letter type from its
@@ -80,8 +78,9 @@ export function readLetter(text: string): Reading {
   }
   const head = text.slice(0, 2500).replace(/\s+/g, " ");
   const docType = TYPES.find(([, re]) => re.test(head))?.[0] ?? TYPES.find(([, re]) => re.test(flat))?.[0] ?? null;
-  const insurer = INSURERS.find((n) => flat.includes(n)) ?? null;
-  const numbers = [...new Set([...flat.matchAll(NUMBER_LABEL)].map((m) => `${m[1]}: ${m[2].trim()}`))].slice(0, 6);
+  // The company named first (the sender's letterhead), not the first in our list: EUROPA letters name Continentale's address too.
+  const insurer = INSURERS.map((n) => ({ n, at: flat.indexOf(n) })).filter((x) => x.at >= 0).sort((a, b) => a.at - b.at)[0]?.n ?? null;
+  const numbers = [...new Set([...flat.matchAll(NUMBER_LABEL)].map((m) => `${m[1]}: ${cleanNumber(m[2])}`).filter((x) => !x.endsWith(": ")))].slice(0, 6);
   return { text, addressee, plz, docType, insurer, docDate: DATE.exec(flat)?.[1] ?? null, numbers };
 }
 
@@ -94,3 +93,16 @@ export const norm = (s: string | null | undefined) =>
     .replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
 
 export const alnum = (s: string | null | undefined) => (s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/** A printed contract number without the words that follow it ("AK - 6389420996 Beitrag A" → "AK - 6389420996"). */
+function cleanNumber(raw: string): string {
+  const kept: string[] = [];
+  for (const tok of raw.trim().split(/\s+/)) {
+    if (!/^[A-Z0-9.\-\/]+$/.test(tok)) break; // a word with lower-case letters ends the number
+    if (/^\d{1,2}\.\d{1,2}\.\d{2,4}$/.test(tok)) break; // a date after the number
+    if (!/\d/.test(tok) && tok.length > 3) break; // an upper-case word, not a prefix like "AK" / "PN3"
+    kept.push(tok);
+  }
+  while (kept.length && !/\d/.test(kept[kept.length - 1])) kept.pop();
+  return kept.join(" ");
+}

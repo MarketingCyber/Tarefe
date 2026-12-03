@@ -119,6 +119,8 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
                         contractId={d.contractCrmId}
                         contracts={d.customerCrmId ? (contracts.get(d.customerCrmId) ?? []) : []}
                         visible={d.visibleToCustomer}
+                        followUp={d.followUp}
+                        outgoing={d.outgoing}
                         dry={dry}
                       />
                       <OtherActions d={d} tab={tab} staff={staff} />
@@ -156,6 +158,15 @@ async function DocFacts({ d }: { d: InboxDocument }) {
         <Fact label={t("تاریخ نامه")} value={d.docDate} />
         <Fact label={t("بارگذاری")} value={`${d.uploadedByName} · ${d.createdAt.toLocaleDateString(intl, { calendar: "gregory" })}`} />
       </dl>
+      {d.summary && (
+        <div className="mt-3 rounded-xl border border-border bg-tint/50 px-3 py-2">
+          <p className="text-xs font-semibold text-secondary">{t("خلاصه نامه")}</p>
+          <p className="mt-0.5 whitespace-pre-line text-sm leading-relaxed text-body">
+            <bdi>{d.summary}</bdi>
+          </p>
+        </div>
+      )}
+      {d.outgoing && <p className="mt-2 inline-block rounded-full bg-tint px-2 py-0.5 text-xs font-medium text-secondary">{t("ایمیل / نامه خود تعرفه (خروجی)")}</p>}
       {d.numbers.length > 0 && <p className="font-latin mt-2 text-xs text-secondary [overflow-wrap:anywhere]">{d.numbers.join(" · ")}</p>}
       {d.reason && <p className="mt-2 text-xs text-body">{t(d.reason)}</p>}
       {d.comment && <p className="mt-1 rounded-lg bg-tint px-2 py-1 text-xs text-body">{d.comment}</p>}
@@ -259,6 +270,7 @@ async function FiledSide({ d }: { d: InboxDocument }) {
         {t("ثبت توسط {name} · {date}", { name: d.filedByName ?? "—", date: d.filedAt?.toLocaleString(intl, { calendar: "gregory", dateStyle: "short", timeStyle: "short" }) ?? "" })}
         {d.filedDry && <span className="ms-1 rounded bg-warning-bg px-1 text-warning">{t("آزمایشی")}</span>}
       </p>
+      <p className="text-xs text-secondary">{d.crmTaskId ? t("تسک پیگیری برای مسئول مشتری ساخته شد.") : d.followUp && !d.outgoing && !d.filedDry ? t("تسک پیگیری ساخته نشد.") : t("بدون تسک پیگیری")}</p>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
         <form action={setInboxVisible} className="flex items-center gap-1.5">
           <input type="hidden" name="id" value={d.id} />

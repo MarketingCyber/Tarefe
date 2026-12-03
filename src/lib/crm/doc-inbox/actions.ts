@@ -8,7 +8,8 @@ import { canAccessPipeline } from "@/lib/permissions";
 import { ALLOWED_MIME_TYPES, MAX_UPLOAD_BYTES, readUploadedFile, saveUploadedFile } from "@/lib/document-storage";
 import { pdfText, readLetter } from "@/lib/crm/doc-inbox/read";
 import { contractsOf, matchLetter } from "@/lib/crm/doc-inbox/match";
-import { fileInboxNote, INBOX_NOTE_PREFIX, revertInboxNote, WriteRefused } from "@/lib/dynamics/write";
+import { cancelInboxTask, createInboxTask, fileInboxNote, INBOX_MARK, INBOX_NOTE_PREFIX, revertInboxNote, WriteRefused } from "@/lib/dynamics/write";
+import { isOutgoing, summarize } from "@/lib/crm/doc-inbox/summary";
 import { CrmError } from "@/lib/dynamics/client";
 import { refreshCustomerFromCrm } from "@/lib/crm/customer-link";
 import { getOpsI18n } from "@/lib/ops-i18n/server";
@@ -63,7 +64,12 @@ export async function uploadToInbox(_prev: InboxResult, formData: FormData): Pro
     let text = "";
     if (file.type === "application/pdf") text = await pdfText(data).catch(() => "");
     const reading = readLetter(text);
+    const { summary } = text.trim() ? summarize(text, reading.insurer, reading.numbers) : { summary: null };
+    const outgoing = text.trim() ? isOutgoing(text) : false;
     const base = {
+      summary,
+      outgoing,
+      followUp: !outgoing,
       filename: file.name.slice(0, 200),
       mime: file.type,
       size: data.length,
@@ -140,19 +146,24 @@ export async function inboxContracts(contactId: string) {
   return contractsOf(contactId);
 }
 
-function noteText(d: { docType: string | null; insurer: string | null; docDate: string | null; numbers: string[] }, contractNumber: string | null, onContract: boolean) {
-  const type = d.docType ?? "نامه";
-  const subject = `${INBOX_NOTE_PREFIX} ${type}${d.insurer ? ` – ${d.insurer}` : ""}${d.docDate ? ` – ${d.docDate}` : ""}`;
+/**
+ * The note: titled with the operators' own tag where there is one (owner 2026-12-03 — policies «#Vertrag», invoices
+ * «#Rechnung», SEPA mandates «#SEPA»), else «نامه رسیده: …»; the text is the Persian summary, the contract number in the
+ * CRM and the inbox mark (undo touches only records carrying it).
+ */
+function noteText(d: { docType: string | null; insurer: string | null; docDate: string | null; numbers: string[]; summary: string | null }, contractNumber: string | null) {
+  const first = d.summary?.split("\n")[0] ?? null;
+  const tag = !first ? null : /^(بیمه‌نامه|الحاقیه|صدور مجدد)/.test(first) ? "#Vertrag" : first.startsWith("صورتحساب") ? "#Rechnung" : first.startsWith("مجوز برداشت") ? "#SEPA" : null;
+  const subject = tag ?? `${INBOX_NOTE_PREFIX} ${first ?? `${d.docType ?? "نامه"}${d.insurer ? ` – ${d.insurer}` : ""}`}${d.docDate ? ` – ${d.docDate}` : ""}`;
   const lines = [
-    `نامه رسیده از ${d.insurer ?? "شرکت"}${d.docDate ? ` به تاریخ ${d.docDate}` : ""} (${type}).`,
-    contractNumber ? `شماره قرارداد: ${contractNumber}` : onContract ? "شماره قرارداد در CRM خالی است." : null,
-    ...d.numbers.slice(0, 3),
-    "ثبت از صندوق مدارک tarefe.de",
+    d.summary ?? `نامه رسیده از ${d.insurer ?? "شرکت"}${d.docDate ? ` به تاریخ ${d.docDate}` : ""}.`,
+    contractNumber ? `شماره قرارداد در CRM: ${contractNumber}` : null,
+    INBOX_MARK,
   ].filter(Boolean);
-  return { subject, notetext: lines.join("\n") };
+  return { subject, notetext: lines.join("\n"), first: first ?? subject };
 }
 
-async function fileOne(id: string, choice: { customerId?: string | null; contractId?: string | null; visible?: boolean }, me: { id: string; name: string }) {
+async function fileOne(id: string, choice: { customerId?: string | null; contractId?: string | null; visible?: boolean; followUp?: boolean }, me: { id: string; name: string }) {
   const doc = await prisma.inboxDocument.findUnique({ where: { id } });
   if (!doc || doc.status === "FILED" || doc.status === "ARCHIVED") throw new WriteRefused("این مدرک قابل ثبت نیست.");
   const customerId = choice.customerId ?? doc.customerCrmId;
@@ -162,10 +173,23 @@ async function fileOne(id: string, choice: { customerId?: string | null; contrac
   const contractId = choice.contractId === undefined ? (customerId === doc.customerCrmId ? doc.contractCrmId : null) : choice.contractId || null;
   const contract = contractId ? (await contractsOf(customer.crmId)).find((c) => c.id.toLowerCase() === contractId.toLowerCase()) : null;
   if (contractId && !contract) throw new WriteRefused("قرارداد متعلق به این مشتری نیست.");
-  const { subject, notetext } = noteText(doc, contract?.number ?? null, !!contract);
+  const { subject, notetext, first } = noteText(doc, contract?.number ?? null);
   const target = contract ? { entity: "opportunity" as const, id: contract.id } : { entity: "contact" as const, id: customer.crmId };
   const data = await readUploadedFile(doc.storagePath);
   const noteId = await fileInboxNote(target.entity, target.id, { data, name: doc.filename, mime: doc.mime }, subject, notetext, me);
+  // Follow-up task for the customer's owner (operator) — not for Tarefe's own outgoing e-mails (owner 2026-12-03).
+  const followUp = (choice.followUp ?? doc.followUp) && !doc.outgoing;
+  const ownerId = (customer.data as Record<string, unknown>)._ownerid_value;
+  const taskId = followUp
+    ? await createInboxTask(
+        target.entity,
+        target.id,
+        typeof ownerId === "string" ? ownerId : null,
+        `پیگیری نامه رسیده: ${first}`,
+        `${doc.summary ?? first}\n\nفایل نامه در یادداشت «${subject}» روی همین رکورد است.`,
+        me,
+      ).catch(() => null)
+    : null;
   await prisma.inboxDocument.update({
     where: { id },
     data: {
@@ -179,6 +203,8 @@ async function fileOne(id: string, choice: { customerId?: string | null; contrac
       filedAt: new Date(),
       filedByName: me.name,
       crmNoteId: noteId,
+      crmTaskId: taskId,
+      followUp,
       crmTargetEntity: target.entity,
       crmTargetId: target.id,
       filedDry: noteId === null,
@@ -197,7 +223,12 @@ export async function fileInbox(_prev: InboxResult, formData: FormData): Promise
   try {
     await fileOne(
       String(formData.get("id")),
-      { customerId: (formData.get("customerId") as string) || undefined, contractId: contract === null ? undefined : String(contract), visible: formData.get("visible") === "on" },
+      {
+        customerId: (formData.get("customerId") as string) || undefined,
+        contractId: contract === null ? undefined : String(contract),
+        visible: formData.get("visible") === "on",
+        followUp: formData.get("followUp") === "on",
+      },
       me,
     );
   } catch (e) {
@@ -237,16 +268,17 @@ export async function revertInbox(_prev: InboxResult, formData: FormData): Promi
   if (!doc || doc.status !== "FILED") return { ok: false, message: t("این مدرک ثبت نشده است.") };
   try {
     if (doc.crmNoteId && doc.crmTargetEntity && doc.crmTargetId) await revertInboxNote(doc.crmNoteId, { entity: doc.crmTargetEntity, id: doc.crmTargetId }, me);
+    if (doc.crmTaskId) await cancelInboxTask(doc.crmTaskId, me);
   } catch (e) {
     return failure(e);
   }
   await prisma.inboxDocument.update({
     where: { id: doc.id },
-    data: { status: "PENDING", filedAt: null, filedByName: null, crmNoteId: null, crmTargetEntity: null, crmTargetId: null, filedDry: false, revertedAt: new Date(), revertedByName: me.name },
+    data: { status: "PENDING", filedAt: null, filedByName: null, crmNoteId: null, crmTaskId: null, crmTargetEntity: null, crmTargetId: null, filedDry: false, revertedAt: new Date(), revertedByName: me.name },
   });
   if (doc.visibleToCustomer) await refreshPortal(doc.customerCrmId);
   revalidatePath(PATH);
-  return { ok: true, message: t("برگشت داده شد؛ یادداشت از CRM قدیم برداشته شد.") };
+  return { ok: true, message: t("برگشت داده شد؛ یادداشت از CRM قدیم برداشته شد و تسک پیگیری لغو شد.") };
 }
 
 export async function setInboxVisible(formData: FormData) {

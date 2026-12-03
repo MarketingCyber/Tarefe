@@ -409,8 +409,12 @@ export async function qualifyLead(id: string, actor: { id: string; name: string 
 
 // ---- Document inbox (2026-11-29) ------------------------------------------------------------------------------------
 
-/** Subject prefix of every note the document inbox writes — undo deletes only notes that carry it. */
+/** Subject prefix of an inbox note that has no operator tag (policies get «#Vertrag», invoices «#Rechnung», …). */
 export const INBOX_NOTE_PREFIX = "نامه رسیده:";
+/** Line in every note and task the document inbox writes — undo touches only records that carry it. */
+export const INBOX_MARK = "ثبت از صندوق مدارک tarefe.de";
+/** Note titles the inbox may use: the operators' own tags (owner 2026-12-03) or the «نامه رسیده:» prefix. */
+export const INBOX_TAGS = ["#Vertrag", "#Rechnung", "#SEPA"];
 
 /**
  * Files one inbox document in the old CRM: a note with the file on the contract (opportunity) or the customer
@@ -430,7 +434,8 @@ export async function fileInboxNote(
   const target = NOTE_TARGET[entity];
   if (!target || !GUID.test(id)) throw new WriteRefused("رکورد نامعتبر است.");
   if (file.data.length > MAX_CRM_FILE_BYTES) throw new WriteRefused("فایل بزرگ‌تر از ۵ مگابایت است.");
-  if (!subject.startsWith(INBOX_NOTE_PREFIX)) throw new WriteRefused("عنوان یادداشت نامعتبر است.");
+  if (!subject.startsWith(INBOX_NOTE_PREFIX) && !INBOX_TAGS.includes(subject)) throw new WriteRefused("عنوان یادداشت نامعتبر است.");
+  if (!notetext.includes(INBOX_MARK)) throw new WriteRefused("یادداشت نامعتبر است.");
   let noteId: string | null = null;
   if (mode === "on") {
     const created = await crmWrite("POST", "annotations", {
@@ -458,13 +463,71 @@ export async function revertInboxNote(noteId: string, expected: { entity: string
   if (mode === "off") throw new WriteRefused("نوشتن در CRM قدیم خاموش است.");
   if (!GUID.test(noteId)) throw new WriteRefused("یادداشت نامعتبر است.");
   if (mode === "on") {
-    const note = await crmGet<Record<string, unknown>>(`annotations(${noteId})?$select=subject,_objectid_value`).catch(() => null);
+    const note = await crmGet<Record<string, unknown>>(`annotations(${noteId})?$select=subject,notetext,_objectid_value`).catch(() => null);
     if (note) {
-      if (!String(note.subject ?? "").startsWith(INBOX_NOTE_PREFIX)) throw new WriteRefused("این یادداشت را صندوق مدارک نساخته؛ حذف نمی‌شود.");
+      if (!String(note.notetext ?? "").includes(INBOX_MARK)) throw new WriteRefused("این یادداشت را صندوق مدارک نساخته؛ حذف نمی‌شود.");
       if (String(note._objectid_value ?? "").toLowerCase() !== expected.id.toLowerCase()) throw new WriteRefused("یادداشت روی رکورد دیگری است؛ حذف نمی‌شود.");
       await crmDelete(`annotations(${noteId})`);
     }
     await prisma.crmRecord.updateMany({ where: { entity: "annotation", crmId: { equals: noteId, mode: "insensitive" } }, data: { deletedAt: new Date() } });
   }
   await log(actor.id, expected.entity, expected.id, mode === "on" ? "inbox_reverted" : "inbox_reverted_dry_run", `Note ${noteId} undone by ${actor.name}`);
+}
+
+/** The next working day (Mon–Fri) at 10:00 Berlin, as an ISO time — when an inbox follow-up task is due. */
+export function nextWorkingDay(now = new Date()): string {
+  const d = new Date(now);
+  do d.setUTCDate(d.getUTCDate() + 1);
+  while ([0, 6].includes(d.getUTCDay()));
+  const ymd = d.toISOString().slice(0, 10);
+  // 10:00 in Berlin: 09:00 UTC in winter, 08:00 in summer (last Sunday of March … last Sunday of October).
+  const offset = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", hour: "2-digit", hour12: false }).format(new Date(`${ymd}T12:00:00Z`))) - 12;
+  return `${ymd}T${String(10 - offset).padStart(2, "0")}:00:00Z`;
+}
+
+/**
+ * Follow-up task for a filed inbox letter (owner 2026-12-03): on the same contract / customer, for the customer's
+ * owner (operator), due the next working day. Returns the task id, or null in dry mode.
+ */
+export async function createInboxTask(
+  entity: "opportunity" | "contact",
+  id: string,
+  ownerId: string | null,
+  subject: string,
+  description: string,
+  actor: { id: string; name: string },
+): Promise<string | null> {
+  const mode = writeMode();
+  if (mode === "off") throw new WriteRefused("نوشتن در CRM قدیم خاموش است.");
+  const target = NOTE_TARGET[entity];
+  if (!target || !GUID.test(id)) throw new WriteRefused("رکورد نامعتبر است.");
+  let taskId: string | null = null;
+  if (mode === "on") {
+    const created = await crmWrite("POST", "tasks", {
+      subject: subject.slice(0, 200),
+      description: `${description}\n${INBOX_MARK}`.slice(0, 2000),
+      scheduledend: nextWorkingDay(),
+      [`regardingobjectid_${entity}@odata.bind`]: `/${target.set}(${id})`,
+      ...(ownerId && GUID.test(ownerId) ? { "ownerid@odata.bind": `/systemusers(${ownerId})` } : {}),
+    });
+    taskId = String(created.activityid ?? "") || null;
+    if (taskId && GUID.test(taskId)) await saveMirrorRecords("task", [await crmGet<Record<string, unknown>>(mirrorReadPath("task", taskId))]).catch(() => {});
+  }
+  await log(actor.id, entity, id, mode === "on" ? "inbox_task" : "inbox_task_dry_run", `${subject} by ${actor.name}`);
+  return taskId;
+}
+
+/** Undo of an inbox filing, task part: the follow-up task is cancelled (never deleted), if the inbox made it. */
+export async function cancelInboxTask(taskId: string, actor: { id: string; name: string }) {
+  const mode = writeMode();
+  if (mode === "off") throw new WriteRefused("نوشتن در CRM قدیم خاموش است.");
+  if (!GUID.test(taskId)) return;
+  if (mode === "on") {
+    const task = await crmGet<Record<string, unknown>>(`tasks(${taskId})?$select=description,statecode`).catch(() => null);
+    if (!task || Number(task.statecode) !== 0) return; // gone, or already done / cancelled by the operator
+    if (!String(task.description ?? "").includes(INBOX_MARK)) throw new WriteRefused("این تسک را صندوق مدارک نساخته؛ تغییر نمی‌کند.");
+    await crmWrite("PATCH", `tasks(${taskId})`, { statecode: 2, statuscode: 6 });
+    await saveMirrorRecords("task", [await crmGet<Record<string, unknown>>(mirrorReadPath("task", taskId))]).catch(() => {});
+  }
+  await log(actor.id, "task", taskId, mode === "on" ? "inbox_task_cancelled" : "inbox_task_cancelled_dry_run", `by ${actor.name}`);
 }

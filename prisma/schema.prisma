@@ -1061,6 +1061,10 @@ model InboxDocument {
   candidates     Json? // other possible customers [{id, name, no}]
   duplicateOfId  String? // same file already in the inbox
   comment        String? // staff note, e.g. why it has no owner
+  summary        String? // Persian summary for operators (lib/crm/doc-inbox/summary.ts), written into the note
+  outgoing       Boolean @default(false) // Tarefe's own outgoing e-mail / letter: no follow-up task
+  followUp       Boolean @default(true) // create a follow-up task for the customer's owner when filed
+  crmTaskId      String? // that task in the old CRM (cancelled on undo)
   visibleToCustomer Boolean @default(false)
   uploadedById   String
   uploadedByName String
