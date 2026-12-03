@@ -8,7 +8,7 @@ import { canAccessPipeline } from "@/lib/permissions";
 import { ALLOWED_MIME_TYPES, MAX_UPLOAD_BYTES, readUploadedFile, saveUploadedFile } from "@/lib/document-storage";
 import { pdfText, readLetter } from "@/lib/crm/doc-inbox/read";
 import { contractsOf, matchLetter } from "@/lib/crm/doc-inbox/match";
-import { cancelInboxTask, createInboxTask, fileInboxNote, INBOX_MARK, INBOX_NOTE_PREFIX, revertInboxNote, WriteRefused } from "@/lib/dynamics/write";
+import { cancelInboxTask, clearContractNumber, createInboxTask, fileInboxNote, fillContractNumber, INBOX_MARK, INBOX_NOTE_PREFIX, revertInboxNote, WriteRefused } from "@/lib/dynamics/write";
 import { isOutgoing, summarize } from "@/lib/crm/doc-inbox/summary";
 import { CrmError } from "@/lib/dynamics/client";
 import { refreshCustomerFromCrm } from "@/lib/crm/customer-link";
@@ -69,7 +69,7 @@ export async function uploadToInbox(_prev: InboxResult, formData: FormData): Pro
     const base = {
       summary,
       outgoing,
-      followUp: !outgoing,
+      followUp: !outgoing && !isPolicy(summary),
       filename: file.name.slice(0, 200),
       mime: file.type,
       size: data.length,
@@ -151,16 +151,27 @@ export async function inboxContracts(contactId: string) {
  * «#Rechnung», SEPA mandates «#SEPA»), else «نامه رسیده: …»; the text is the Persian summary, the contract number in the
  * CRM and the inbox mark (undo touches only records carrying it).
  */
+/** A policy (Versicherungsschein / Police and its re-issues): filed as «#Vertrag» + file only, no follow-up task. */
+const isPolicy = (summary: string | null | undefined) => /^(بیمه‌نامه|الحاقیه|صدور مجدد)/.test(summary?.split("\n")[0] ?? "");
+
+/** The policy's number as printed («Versicherungsschein-Nr.: …»), for an empty Vertragsnummer on the contract. */
+function policyNumber(numbers: string[]) {
+  const pick = numbers.find((n) => /versicherungsschein|police|vertrag/i.test(n.split(":")[0])) ?? null;
+  const value = pick?.slice(pick.indexOf(":") + 1).trim() ?? "";
+  return value.length >= 4 ? value : null;
+}
+
 function noteText(d: { docType: string | null; insurer: string | null; docDate: string | null; numbers: string[]; summary: string | null }, contractNumber: string | null) {
   const first = d.summary?.split("\n")[0] ?? null;
-  const tag = !first ? null : /^(بیمه‌نامه|الحاقیه|صدور مجدد)/.test(first) ? "#Vertrag" : first.startsWith("صورتحساب") ? "#Rechnung" : first.startsWith("مجوز برداشت") ? "#SEPA" : null;
+  const tag = !first ? null : isPolicy(first) ? "#Vertrag" : first.startsWith("صورتحساب") ? "#Rechnung" : first.startsWith("مجوز برداشت") ? "#SEPA" : null;
   const subject = tag ?? `${INBOX_NOTE_PREFIX} ${first ?? `${d.docType ?? "نامه"}${d.insurer ? ` – ${d.insurer}` : ""}`}${d.docDate ? ` – ${d.docDate}` : ""}`;
   const lines = [
     d.summary ?? `نامه رسیده از ${d.insurer ?? "شرکت"}${d.docDate ? ` به تاریخ ${d.docDate}` : ""}.`,
     contractNumber ? `شماره قرارداد در CRM: ${contractNumber}` : null,
     INBOX_MARK,
   ].filter(Boolean);
-  return { subject, notetext: lines.join("\n"), first: first ?? subject };
+  // Policies: only the tag and the file, like the operators' own notes (operator feedback, owner 2026-12-03).
+  return { subject, notetext: tag === "#Vertrag" ? "" : lines.join("\n"), first: first ?? subject };
 }
 
 async function fileOne(id: string, choice: { customerId?: string | null; contractId?: string | null; visible?: boolean; followUp?: boolean }, me: { id: string; name: string }) {
@@ -178,7 +189,11 @@ async function fileOne(id: string, choice: { customerId?: string | null; contrac
   const data = await readUploadedFile(doc.storagePath);
   const noteId = await fileInboxNote(target.entity, target.id, { data, name: doc.filename, mime: doc.mime }, subject, notetext, me);
   // Follow-up task for the customer's owner (operator) — not for Tarefe's own outgoing e-mails (owner 2026-12-03).
-  const followUp = (choice.followUp ?? doc.followUp) && !doc.outgoing;
+  // Never for policies (operator feedback, owner 2026-12-03): the operator files them; the number goes on the contract.
+  const policy = subject === "#Vertrag";
+  const followUp = (choice.followUp ?? doc.followUp) && !doc.outgoing && !policy;
+  const number = policy && contract && !contract.number ? policyNumber(doc.numbers) : null;
+  const numberSet = number && noteId && contract ? await fillContractNumber(contract.id, number, me).catch(() => null) : null;
   const ownerId = (customer.data as Record<string, unknown>)._ownerid_value;
   const taskId = followUp
     ? await createInboxTask(
@@ -198,7 +213,8 @@ async function fileOne(id: string, choice: { customerId?: string | null; contrac
       customerName: String((customer.data as Record<string, unknown>).fullname ?? doc.customerName ?? ""),
       contractCrmId: contract?.id ?? null,
       contractName: contract?.name ?? null,
-      contractNumber: contract?.number ?? null,
+      contractNumber: contract?.number ?? numberSet ?? null,
+      numberSet,
       visibleToCustomer: choice.visible ?? doc.visibleToCustomer,
       filedAt: new Date(),
       filedByName: me.name,
@@ -269,12 +285,13 @@ export async function revertInbox(_prev: InboxResult, formData: FormData): Promi
   try {
     if (doc.crmNoteId && doc.crmTargetEntity && doc.crmTargetId) await revertInboxNote(doc.crmNoteId, { entity: doc.crmTargetEntity, id: doc.crmTargetId }, me);
     if (doc.crmTaskId) await cancelInboxTask(doc.crmTaskId, me);
+    if (doc.numberSet && doc.contractCrmId) await clearContractNumber(doc.contractCrmId, doc.numberSet, me);
   } catch (e) {
     return failure(e);
   }
   await prisma.inboxDocument.update({
     where: { id: doc.id },
-    data: { status: "PENDING", filedAt: null, filedByName: null, crmNoteId: null, crmTaskId: null, crmTargetEntity: null, crmTargetId: null, filedDry: false, revertedAt: new Date(), revertedByName: me.name },
+    data: { status: "PENDING", filedAt: null, filedByName: null, crmNoteId: null, crmTaskId: null, numberSet: null, contractNumber: doc.numberSet ? null : doc.contractNumber, crmTargetEntity: null, crmTargetId: null, filedDry: false, revertedAt: new Date(), revertedByName: me.name },
   });
   if (doc.visibleToCustomer) await refreshPortal(doc.customerCrmId);
   revalidatePath(PATH);

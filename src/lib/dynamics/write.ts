@@ -435,12 +435,13 @@ export async function fileInboxNote(
   if (!target || !GUID.test(id)) throw new WriteRefused("رکورد نامعتبر است.");
   if (file.data.length > MAX_CRM_FILE_BYTES) throw new WriteRefused("فایل بزرگ‌تر از ۵ مگابایت است.");
   if (!subject.startsWith(INBOX_NOTE_PREFIX) && !INBOX_TAGS.includes(subject)) throw new WriteRefused("عنوان یادداشت نامعتبر است.");
-  if (!notetext.includes(INBOX_MARK)) throw new WriteRefused("یادداشت نامعتبر است.");
+  // Policies «#Vertrag» carry only the file, like the operators' own notes (owner 2026-12-03); every other note has the mark.
+  if (subject !== "#Vertrag" && !notetext.includes(INBOX_MARK)) throw new WriteRefused("یادداشت نامعتبر است.");
   let noteId: string | null = null;
   if (mode === "on") {
     const created = await crmWrite("POST", "annotations", {
       subject: subject.slice(0, 500),
-      notetext: notetext.slice(0, 2000),
+      ...(notetext ? { notetext: notetext.slice(0, 2000) } : {}),
       filename: file.name.replace(/[\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 200) || "file.pdf",
       mimetype: file.mime,
       documentbody: file.data.toString("base64"),
@@ -465,13 +466,45 @@ export async function revertInboxNote(noteId: string, expected: { entity: string
   if (mode === "on") {
     const note = await crmGet<Record<string, unknown>>(`annotations(${noteId})?$select=subject,notetext,_objectid_value`).catch(() => null);
     if (note) {
-      if (!String(note.notetext ?? "").includes(INBOX_MARK)) throw new WriteRefused("این یادداشت را صندوق مدارک نساخته؛ حذف نمی‌شود.");
+      // Ours: the mark in the text, or (policies, text-free) the «#Vertrag» title on the note id the inbox stored itself.
+      const ours = String(note.notetext ?? "").includes(INBOX_MARK) || String(note.subject ?? "") === "#Vertrag";
+      if (!ours) throw new WriteRefused("این یادداشت را صندوق مدارک نساخته؛ حذف نمی‌شود.");
       if (String(note._objectid_value ?? "").toLowerCase() !== expected.id.toLowerCase()) throw new WriteRefused("یادداشت روی رکورد دیگری است؛ حذف نمی‌شود.");
       await crmDelete(`annotations(${noteId})`);
     }
     await prisma.crmRecord.updateMany({ where: { entity: "annotation", crmId: { equals: noteId, mode: "insensitive" } }, data: { deletedAt: new Date() } });
   }
   await log(actor.id, expected.entity, expected.id, mode === "on" ? "inbox_reverted" : "inbox_reverted_dry_run", `Note ${noteId} undone by ${actor.name}`);
+}
+
+/**
+ * Policy filed on a contract: writes the policy number into the contract's Vertragsnummer (new_shomareh) — only when
+ * that field is empty (owner 2026-12-03, operators did it by hand). Returns the number written, or null.
+ */
+export async function fillContractNumber(opportunityId: string, number: string, actor: { id: string; name: string }): Promise<string | null> {
+  const mode = writeMode();
+  if (mode === "off" || !GUID.test(opportunityId)) return null;
+  const value = number.trim().slice(0, 100);
+  if (value.length < 4) return null;
+  if (mode === "on") {
+    const o = await crmGet<Record<string, unknown>>(`opportunities(${opportunityId})?$select=new_shomareh`).catch(() => null);
+    if (!o || String(o.new_shomareh ?? "").trim()) return null;
+    await crmWrite("PATCH", `opportunities(${opportunityId})`, { new_shomareh: value });
+    await saveMirrorRecords("opportunity", [await crmGet<Record<string, unknown>>(mirrorReadPath("opportunity", opportunityId))]).catch(() => {});
+  }
+  await log(actor.id, "opportunity", opportunityId, mode === "on" ? "inbox_number_set" : "inbox_number_set_dry_run", `Vertragsnummer ${value} by ${actor.name}`);
+  return mode === "on" ? value : null;
+}
+
+/** Undo of fillContractNumber: empties the field again — only while it still holds the number the inbox wrote. */
+export async function clearContractNumber(opportunityId: string, number: string, actor: { id: string; name: string }) {
+  const mode = writeMode();
+  if (mode !== "on" || !GUID.test(opportunityId)) return;
+  const o = await crmGet<Record<string, unknown>>(`opportunities(${opportunityId})?$select=new_shomareh`).catch(() => null);
+  if (!o || String(o.new_shomareh ?? "").trim() !== number.trim()) return;
+  await crmWrite("PATCH", `opportunities(${opportunityId})`, { new_shomareh: null });
+  await saveMirrorRecords("opportunity", [await crmGet<Record<string, unknown>>(mirrorReadPath("opportunity", opportunityId))]).catch(() => {});
+  await log(actor.id, "opportunity", opportunityId, "inbox_number_cleared", `Vertragsnummer ${number} by ${actor.name}`);
 }
 
 /** The next working day (Mon–Fri) at 10:00 Berlin, as an ISO time — when an inbox follow-up task is due. */
