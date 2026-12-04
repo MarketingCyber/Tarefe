@@ -7,6 +7,7 @@ import { canAccessPipeline } from "@/lib/permissions";
 import { writeMode } from "@/lib/dynamics/write";
 import { contractsOf } from "@/lib/crm/doc-inbox/match";
 import { isPolicy } from "@/lib/crm/doc-inbox/summary";
+import { bulk } from "@/lib/crm/doc-inbox/bulk-state";
 import { archiveInbox, commentInbox, parkInbox, referInbox, restoreInbox, setInboxVisible } from "@/lib/crm/doc-inbox/actions";
 import { InboxUpload } from "@/components/crm/inbox/InboxUpload";
 import { InboxAssign } from "@/components/crm/inbox/InboxAssign";
@@ -95,6 +96,16 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
           </span>
         )}
       </div>
+
+      {bulk.running ? (
+        <p className="mt-4 rounded-xl border border-purple-200 bg-tint px-4 py-2.5 text-sm text-purple-900">
+          {t("در حال ثبت دسته‌ای: {done} از {total} (شروع توسط {name}) — صفحه را تازه کنید.", { done: fa(bulk.done), total: fa(bulk.total), name: bulk.by })}
+        </p>
+      ) : bulk.finishedAt && Date.now() - bulk.finishedAt.getTime() < 30 * 60_000 ? (
+        <p className={`mt-4 rounded-xl border px-4 py-2.5 text-sm ${bulk.error ? "border-danger/30 text-danger" : "border-border text-success"}`}>
+          {bulk.error ? t("ثبت دسته‌ای متوقف شد: {why}", { why: bulk.error }) : t("ثبت دسته‌ای تمام شد: {done} از {total}.", { done: fa(bulk.done), total: fa(bulk.total) })}
+        </p>
+      ) : null}
 
       {docs.length === 0 && <p className="mt-6 rounded-xl border border-border bg-white p-4 text-sm text-secondary">{t("موردی نیست.")}</p>}
 

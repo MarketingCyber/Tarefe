@@ -2,6 +2,8 @@
 
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
+import { bulk } from "@/lib/crm/doc-inbox/bulk-state";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
@@ -306,25 +308,40 @@ export async function fileInbox(_prev: InboxResult, formData: FormData): Promise
   return { ok: true, message: t("ثبت شد.") };
 }
 
-/** «ثبت همه مطمئن‌ها»: every waiting document whose contract number was found in it — still a person's click. */
+/**
+ * «ثبت همه مطمئن‌ها»: every waiting document whose contract number was found in it — still a person's click. Runs in
+ * the background (after the response): each letter goes into the old CRM one by one, which takes minutes; the inbox
+ * page shows the progress. One run at a time.
+ */
 export async function fileAllSure(): Promise<InboxResult> {
   const { t } = await getOpsI18n();
   const me = await staff();
   if (!me) return { ok: false, message: t("دسترسی ندارید.") };
+  if (bulk.running) return { ok: false, message: t("ثبت دسته‌ای در حال انجام است ({done} از {total}).", { done: bulk.done, total: bulk.total }) };
   const docs = await prisma.inboxDocument.findMany({ where: { status: "PENDING", confidence: "number" }, select: { id: true }, orderBy: { createdAt: "asc" } });
-  let done = 0;
-  for (const d of docs) {
+  if (!docs.length) return { ok: true, message: t("{n} مدرک ثبت شد.", { n: 0 }) };
+  Object.assign(bulk, { running: true, total: docs.length, done: 0, by: me.name, error: null, finishedAt: null });
+  after(async () => {
     try {
-      await fileOne(d.id, {}, me);
-      done++;
-    } catch (e) {
-      revalidatePath(PATH);
-      const f = await failure(e);
-      return { ok: false, message: t("{n} ثبت شد، بعد متوقف شد: {why}", { n: done, why: f.message }) };
+      for (const d of docs) {
+        try {
+          await fileOne(d.id, {}, me);
+        } catch (e) {
+          // Filed meanwhile by someone else: skip; anything else stops the run.
+          const cur = await prisma.inboxDocument.findUnique({ where: { id: d.id }, select: { status: true } });
+          if (cur?.status !== "FILED") {
+            bulk.error = e instanceof Error ? e.message : String(e);
+            break;
+          }
+        }
+        bulk.done++;
+      }
+    } finally {
+      bulk.running = false;
+      bulk.finishedAt = new Date();
     }
-  }
-  revalidatePath(PATH);
-  return { ok: true, message: t("{n} مدرک ثبت شد.", { n: done }) };
+  });
+  return { ok: true, message: t("{n} مدرک در پس‌زمینه ثبت می‌شود؛ پیشرفت بالای همین صفحه دیده می‌شود.", { n: docs.length }) };
 }
 
 /** Undo: removes the note the inbox wrote in the old CRM and puts the document back in the list. */
