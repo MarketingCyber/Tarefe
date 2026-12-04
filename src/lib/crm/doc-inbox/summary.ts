@@ -106,3 +106,41 @@ export function summarize(text: string, insurer: string | null, numbers: string[
   const lines = [title, facts.join(" · "), asks.length ? `نیاز به اقدام: ${asks.join("، ")}` : null].filter(Boolean);
   return { summary: lines.join("\n"), asks };
 }
+
+// Only the contract's own start — not «gültig ab» (a renewal / change is valid from a date, the contract is older).
+// Allianz prints «Versicherungsbeginn, Vertragsdauer  Kfz-Versicherung 01.01.2027» — a few words may sit in between.
+const BEGIN_RE = new RegExp(String.raw`(?:Versicherungsbeginn|Vertragsbeginn|Beginn der Versicherung|Versicherungsschutz beginnt[^.]{0,60}?am)[^\d]{0,45}?` + D, "i");
+const END_RE = new RegExp(String.raw`(?:Versicherungsablauf|Vertragsablauf|Vertragsende|Ablauf|endet am)\s*:?\s*` + D, "i");
+const MONTHS = ["januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember"];
+
+/** «01.12.2026» / «1. Dezember 2026» → "2026-12-01" (null when it isn't a real date). */
+export function germanDate(s: string | null | undefined): string | null {
+  const m = /^(\d{1,2})\.\s?(\d{1,2}\.|[A-Za-zä]+)\s?(\d{2,4})$/.exec(String(s ?? "").trim());
+  if (!m) return null;
+  const month = m[2].endsWith(".") ? Number(m[2].slice(0, -1)) : MONTHS.indexOf(m[2].toLowerCase()) + 1;
+  const year = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+  const day = Number(m[1]);
+  if (!month || month > 12 || day < 1 || day > 31 || year < 2000 || year > 2100) return null;
+  const ymd = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  return new Date(`${ymd}T12:00:00Z`).toISOString().startsWith(ymd) ? ymd : null;
+}
+
+/** The contract's start and end as printed in a policy («Versicherungsbeginn …», «Ablauf …»), as "YYYY-MM-DD". */
+export function letterDates(text: string): { start: string | null; end: string | null } {
+  const flat = text.replace(/\s+/g, " ");
+  return { start: germanDate(first(BEGIN_RE, flat)), end: germanDate(first(END_RE, flat)) };
+}
+
+/**
+ * Letters that need the operator (owner's boss 2026-12-04: non-payment, cancellation, … — Ms. Saadati may add more):
+ * these get a follow-up task for the customer's owner by default; every other letter only when the person ticks it.
+ */
+export const IMPORTANT_KINDS = ["اخطار پرداخت", "تأیید لغو قرارداد", "لغو قرارداد", "خسارت"];
+export function isImportant(summary: string | null | undefined): boolean {
+  const s = summary ?? "";
+  const kind = s.split("\n")[0] ?? "";
+  return IMPORTANT_KINDS.some((k) => kind.startsWith(k)) || /نیاز به اقدام:.*(ارسال مدارک|پرداخت|امضا)/.test(s);
+}
+
+/** A policy (Versicherungsschein / Police and its re-issues): filed as «#Vertrag» + file only, no follow-up task. */
+export const isPolicy = (summary: string | null | undefined) => /^(بیمه‌نامه|الحاقیه|صدور مجدد)/.test(summary?.split("\n")[0] ?? "");

@@ -4,12 +4,13 @@ import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { Prisma } from "@prisma/client";
 import { canAccessPipeline } from "@/lib/permissions";
 import { ALLOWED_MIME_TYPES, MAX_UPLOAD_BYTES, readUploadedFile, saveUploadedFile } from "@/lib/document-storage";
 import { pdfText, readLetter } from "@/lib/crm/doc-inbox/read";
 import { contractsOf, matchLetter } from "@/lib/crm/doc-inbox/match";
-import { cancelInboxTask, clearContractNumber, createInboxTask, fileInboxNote, fillContractNumber, INBOX_MARK, INBOX_NOTE_PREFIX, revertInboxNote, WriteRefused } from "@/lib/dynamics/write";
-import { isOutgoing, summarize } from "@/lib/crm/doc-inbox/summary";
+import { applyContractChanges, cancelInboxTask, clearContractNumber, createInboxTask, fileInboxNote, INBOX_MARK, revertContractChanges, type ContractChange, INBOX_NOTE_PREFIX, revertInboxNote, WriteRefused } from "@/lib/dynamics/write";
+import { isImportant, isOutgoing, isPolicy, letterDates, summarize } from "@/lib/crm/doc-inbox/summary";
 import { CrmError } from "@/lib/dynamics/client";
 import { refreshCustomerFromCrm } from "@/lib/crm/customer-link";
 import { getOpsI18n } from "@/lib/ops-i18n/server";
@@ -69,7 +70,8 @@ export async function uploadToInbox(_prev: InboxResult, formData: FormData): Pro
     const base = {
       summary,
       outgoing,
-      followUp: !outgoing && !isPolicy(summary),
+      // Task only for letters that need the operator (non-payment, cancellation, claim, …; boss 2026-12-04).
+      followUp: !outgoing && !isPolicy(summary) && isImportant(summary),
       filename: file.name.slice(0, 200),
       mime: file.type,
       size: data.length,
@@ -151,14 +153,53 @@ export async function inboxContracts(contactId: string) {
  * «#Rechnung», SEPA mandates «#SEPA»), else «نامه رسیده: …»; the text is the Persian summary, the contract number in the
  * CRM and the inbox mark (undo touches only records carrying it).
  */
-/** A policy (Versicherungsschein / Police and its re-issues): filed as «#Vertrag» + file only, no follow-up task. */
-const isPolicy = (summary: string | null | undefined) => /^(بیمه‌نامه|الحاقیه|صدور مجدد)/.test(summary?.split("\n")[0] ?? "");
 
 /** The policy's number as printed («Versicherungsschein-Nr.: …»), for an empty Vertragsnummer on the contract. */
 function policyNumber(numbers: string[]) {
   const pick = numbers.find((n) => /versicherungsschein|police|vertrag/i.test(n.split(":")[0])) ?? null;
   const value = pick?.slice(pick.indexOf(":") + 1).trim() ?? "";
   return value.length >= 4 ? value : null;
+}
+
+/** One proposed change to the contract when a policy is filed — shown with a tick, the person may untick it. */
+export type ProposedChange = { key: "police" | "number" | "start" | "end"; old: string | null; value: string; checked: boolean };
+
+const ymdBerlin = (iso: unknown) => (typeof iso === "string" && iso ? new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" }) : null);
+const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
+
+/**
+ * What filing this policy would change on the contract (owner's boss 2026-12-04): «پلیسه دانلود شد» yes, an empty
+ * Vertragsnummer from the letter, and the start / end date where the letter's differs by more than a day (operators
+ * write the day before «Ablauf 01.01.»). A date more than ~4 months off is shown unticked — usually a renewal or a
+ * form whose columns came out scrambled, so a person checks it.
+ */
+function proposedChanges(doc: { summary: string | null; numbers: string[]; text: string | null }, contract: Record<string, unknown> | null): ProposedChange[] {
+  if (!contract || !isPolicy(doc.summary)) return [];
+  const rows: ProposedChange[] = [];
+  if (contract.new_police_downloaded !== true) rows.push({ key: "police", old: null, value: "yes", checked: true });
+  const number = policyNumber(doc.numbers);
+  if (number && !String(contract.new_shomareh ?? "").trim()) rows.push({ key: "number", old: null, value: number, checked: true });
+  const d = letterDates(doc.text ?? "");
+  for (const [key, field, value] of [["start", "new_startdate", d.start], ["end", "new_dateend", d.end]] as const) {
+    if (!value) continue;
+    const old = ymdBerlin(contract[field]);
+    if (old && days(old, value) <= 1) continue;
+    rows.push({ key, old, value, checked: !old || days(old, value) <= 120 });
+  }
+  return rows;
+}
+
+async function contractData(id: string | null | undefined) {
+  if (!id) return null;
+  const r = await prisma.crmRecord.findFirst({ where: { entity: "opportunity", deletedAt: null, crmId: { equals: id, mode: "insensitive" } }, select: { data: true } });
+  return (r?.data as Record<string, unknown> | undefined) ?? null;
+}
+
+/** For the letter card: the contract changes filing would make, for the contract the person has chosen. */
+export async function inboxPolicyPreview(id: string, contractId: string): Promise<ProposedChange[]> {
+  if (!(await staff())) return [];
+  const doc = await prisma.inboxDocument.findUnique({ where: { id }, select: { summary: true, numbers: true, text: true } });
+  return doc ? proposedChanges(doc, await contractData(contractId)) : [];
 }
 
 function noteText(d: { docType: string | null; insurer: string | null; docDate: string | null; numbers: string[]; summary: string | null }, contractNumber: string | null) {
@@ -174,7 +215,11 @@ function noteText(d: { docType: string | null; insurer: string | null; docDate: 
   return { subject, notetext: tag === "#Vertrag" ? "" : lines.join("\n"), first: first ?? subject };
 }
 
-async function fileOne(id: string, choice: { customerId?: string | null; contractId?: string | null; visible?: boolean; followUp?: boolean }, me: { id: string; name: string }) {
+async function fileOne(
+  id: string,
+  choice: { customerId?: string | null; contractId?: string | null; visible?: boolean; followUp?: boolean; changes?: string[] },
+  me: { id: string; name: string },
+) {
   const doc = await prisma.inboxDocument.findUnique({ where: { id } });
   if (!doc || doc.status === "FILED" || doc.status === "ARCHIVED") throw new WriteRefused("این مدرک قابل ثبت نیست.");
   const customerId = choice.customerId ?? doc.customerCrmId;
@@ -192,8 +237,14 @@ async function fileOne(id: string, choice: { customerId?: string | null; contrac
   // Never for policies (operator feedback, owner 2026-12-03): the operator files them; the number goes on the contract.
   const policy = subject === "#Vertrag";
   const followUp = (choice.followUp ?? doc.followUp) && !doc.outgoing && !policy;
-  const number = policy && contract && !contract.number ? policyNumber(doc.numbers) : null;
-  const numberSet = number && noteId && contract ? await fillContractNumber(contract.id, number, me).catch(() => null) : null;
+  // Policy on a contract: the ticked contract changes (default: what the card pre-ticks).
+  let crmChanges: ContractChange[] = [];
+  if (policy && contract && noteId) {
+    const rows = proposedChanges(doc, await contractData(contract.id));
+    const on = (k: ProposedChange["key"]) => rows.find((r) => r.key === k && (choice.changes ? choice.changes.includes(k) : r.checked));
+    crmChanges = await applyContractChanges(contract.id, { police: !!on("police"), number: on("number")?.value, start: on("start")?.value, end: on("end")?.value }, me).catch(() => []);
+  }
+  const numberSet = (crmChanges.find((c) => c.field === "new_shomareh")?.value as string | undefined) ?? null;
   const ownerId = (customer.data as Record<string, unknown>)._ownerid_value;
   const taskId = followUp
     ? await createInboxTask(
@@ -214,7 +265,7 @@ async function fileOne(id: string, choice: { customerId?: string | null; contrac
       contractCrmId: contract?.id ?? null,
       contractName: contract?.name ?? null,
       contractNumber: contract?.number ?? numberSet ?? null,
-      numberSet,
+      crmChanges: crmChanges.length ? crmChanges : undefined,
       visibleToCustomer: choice.visible ?? doc.visibleToCustomer,
       filedAt: new Date(),
       filedByName: me.name,
@@ -244,6 +295,7 @@ export async function fileInbox(_prev: InboxResult, formData: FormData): Promise
         contractId: contract === null ? undefined : String(contract),
         visible: formData.get("visible") === "on",
         followUp: formData.get("followUp") === "on",
+        changes: formData.get("changesShown") === "1" ? formData.getAll("change").map(String) : undefined,
       },
       me,
     );
@@ -286,12 +338,14 @@ export async function revertInbox(_prev: InboxResult, formData: FormData): Promi
     if (doc.crmNoteId && doc.crmTargetEntity && doc.crmTargetId) await revertInboxNote(doc.crmNoteId, { entity: doc.crmTargetEntity, id: doc.crmTargetId }, me);
     if (doc.crmTaskId) await cancelInboxTask(doc.crmTaskId, me);
     if (doc.numberSet && doc.contractCrmId) await clearContractNumber(doc.contractCrmId, doc.numberSet, me);
+    const changes = (doc.crmChanges as ContractChange[] | null) ?? [];
+    if (changes.length && doc.contractCrmId) await revertContractChanges(doc.contractCrmId, changes, me);
   } catch (e) {
     return failure(e);
   }
   await prisma.inboxDocument.update({
     where: { id: doc.id },
-    data: { status: "PENDING", filedAt: null, filedByName: null, crmNoteId: null, crmTaskId: null, numberSet: null, contractNumber: doc.numberSet ? null : doc.contractNumber, crmTargetEntity: null, crmTargetId: null, filedDry: false, revertedAt: new Date(), revertedByName: me.name },
+    data: { status: "PENDING", filedAt: null, filedByName: null, crmNoteId: null, crmTaskId: null, numberSet: null, crmChanges: Prisma.DbNull, contractNumber: doc.numberSet || ((doc.crmChanges as ContractChange[] | null) ?? []).some((c) => c.field === "new_shomareh") ? null : doc.contractNumber, crmTargetEntity: null, crmTargetId: null, filedDry: false, revertedAt: new Date(), revertedByName: me.name },
   });
   if (doc.visibleToCustomer) await refreshPortal(doc.customerCrmId);
   revalidatePath(PATH);

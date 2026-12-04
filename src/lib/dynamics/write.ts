@@ -507,6 +507,67 @@ export async function clearContractNumber(opportunityId: string, number: string,
   await log(actor.id, "opportunity", opportunityId, "inbox_number_cleared", `Vertragsnummer ${number} by ${actor.name}`);
 }
 
+/** Fields the inbox may change on a contract when a policy is filed (owner's boss 2026-12-04). */
+export const POLICY_FIELDS = ["new_police_downloaded", "new_shomareh", "new_startdate", "new_dateend"] as const;
+export type PolicyField = (typeof POLICY_FIELDS)[number];
+export type ContractChange = { field: PolicyField; old: string | boolean | null; value: string | boolean };
+
+/** "2026-12-01" → that day 00:00 in Berlin as UTC (the contract dates are DateOnly / user-local in Dynamics). */
+export function berlinMidnight(ymd: string): string {
+  const offset = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", hour: "2-digit", hour12: false }).format(new Date(`${ymd}T12:00:00Z`))) - 12;
+  return new Date(Date.parse(`${ymd}T00:00:00Z`) - offset * 3600_000).toISOString().replace(".000Z", "Z");
+}
+
+/**
+ * Policy filed on a contract: «پلیسه دانلود شد؟» yes, Vertragsnummer (only when empty), start / end date (only the
+ * ones the person ticked). Reads the live values first, writes only what really changes, and returns the changes with
+ * the old values so undo can put them back.
+ */
+export async function applyContractChanges(
+  opportunityId: string,
+  wanted: { police?: boolean; number?: string | null; start?: string | null; end?: string | null },
+  actor: { id: string; name: string },
+): Promise<ContractChange[]> {
+  const mode = writeMode();
+  if (mode === "off" || !GUID.test(opportunityId)) return [];
+  const live =
+    mode === "on"
+      ? await crmGet<Record<string, unknown>>(`opportunities(${opportunityId})?$select=${POLICY_FIELDS.join(",")}`).catch(() => null)
+      : ((await prisma.crmRecord.findFirst({ where: { entity: "opportunity", crmId: { equals: opportunityId, mode: "insensitive" } }, select: { data: true } }))?.data as Record<string, unknown> | undefined);
+  if (!live) return [];
+  const changes: ContractChange[] = [];
+  if (wanted.police && live.new_police_downloaded !== true) changes.push({ field: "new_police_downloaded", old: (live.new_police_downloaded as boolean | null) ?? null, value: true });
+  const number = wanted.number?.trim().slice(0, 100);
+  if (number && number.length >= 4 && !String(live.new_shomareh ?? "").trim()) changes.push({ field: "new_shomareh", old: null, value: number });
+  for (const [field, ymd] of [["new_startdate", wanted.start], ["new_dateend", wanted.end]] as const) {
+    if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) continue;
+    const value = berlinMidnight(ymd);
+    const old = typeof live[field] === "string" ? (live[field] as string) : null;
+    if (old && Math.abs(Date.parse(old) - Date.parse(value)) < 36 * 3600_000) continue; // same day
+    changes.push({ field, old, value });
+  }
+  if (!changes.length) return [];
+  if (mode === "on") {
+    await crmWrite("PATCH", `opportunities(${opportunityId})`, Object.fromEntries(changes.map((c) => [c.field, c.value])));
+    await saveMirrorRecords("opportunity", [await crmGet<Record<string, unknown>>(mirrorReadPath("opportunity", opportunityId))]).catch(() => {});
+  }
+  await log(actor.id, "opportunity", opportunityId, mode === "on" ? "inbox_contract_updated" : "inbox_contract_updated_dry_run", `${changes.map((c) => `${c.field}: ${c.old ?? "—"} → ${c.value}`).join("; ")} by ${actor.name}`);
+  return mode === "on" ? changes : [];
+}
+
+/** Undo of applyContractChanges: each field gets its old value back — only while it still holds what the inbox wrote. */
+export async function revertContractChanges(opportunityId: string, changes: ContractChange[], actor: { id: string; name: string }) {
+  if (writeMode() !== "on" || !GUID.test(opportunityId) || !changes.length) return;
+  const live = await crmGet<Record<string, unknown>>(`opportunities(${opportunityId})?$select=${POLICY_FIELDS.join(",")}`).catch(() => null);
+  if (!live) return;
+  const same = (a: unknown, b: unknown) => (typeof b === "string" && typeof a === "string" && /^\d{4}-/.test(b) ? Math.abs(Date.parse(a) - Date.parse(b)) < 36 * 3600_000 : String(a ?? "").trim() === String(b ?? "").trim());
+  const back = changes.filter((c) => POLICY_FIELDS.includes(c.field) && same(live[c.field], c.value));
+  if (!back.length) return;
+  await crmWrite("PATCH", `opportunities(${opportunityId})`, Object.fromEntries(back.map((c) => [c.field, c.old])));
+  await saveMirrorRecords("opportunity", [await crmGet<Record<string, unknown>>(mirrorReadPath("opportunity", opportunityId))]).catch(() => {});
+  await log(actor.id, "opportunity", opportunityId, "inbox_contract_reverted", `${back.map((c) => c.field).join(", ")} by ${actor.name}`);
+}
+
 /** The next working day (Mon–Fri) at 10:00 Berlin, as an ISO time — when an inbox follow-up task is due. */
 export function nextWorkingDay(now = new Date()): string {
   const d = new Date(now);

@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useState } from "react";
 import { MagnifyingGlass } from "@phosphor-icons/react";
-import { fileInbox, inboxContracts, searchInboxCustomers, type InboxResult } from "@/lib/crm/doc-inbox/actions";
+import { fileInbox, inboxContracts, inboxPolicyPreview, searchInboxCustomers, type InboxResult, type ProposedChange } from "@/lib/crm/doc-inbox/actions";
 import type { ContractRow } from "@/lib/crm/doc-inbox/match";
 import { useOpsI18n } from "@/lib/ops-i18n/client";
 
@@ -11,6 +11,7 @@ import { useOpsI18n } from "@/lib/ops-i18n/client";
  * their contracts or "only on the customer"), «نمایش به مشتری», and «ثبت». Nothing is filed without this click.
  */
 type Person = { id: string; name: string; no: string | null; plz?: string | null };
+const dmy = (ymd: string) => ymd.split("-").reverse().join(".");
 
 export function InboxAssign({
   id,
@@ -21,6 +22,7 @@ export function InboxAssign({
   visible,
   followUp,
   outgoing,
+  policy,
   dry,
 }: {
   id: string;
@@ -31,6 +33,7 @@ export function InboxAssign({
   visible: boolean;
   followUp: boolean;
   outgoing: boolean;
+  policy: boolean;
   dry: boolean;
 }) {
   const { t, intl } = useOpsI18n();
@@ -41,6 +44,19 @@ export function InboxAssign({
   const [searching, setSearching] = useState(!customer);
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<Person[]>([]);
+  // Policy on a contract: what filing changes on that contract (boss 2026-12-04) — each change can be unticked.
+  const [changes, setChanges] = useState<ProposedChange[]>([]);
+  useEffect(() => {
+    if (!policy || !contract) {
+      setChanges([]);
+      return;
+    }
+    let live = true;
+    inboxPolicyPreview(id, contract).then((r) => live && setChanges(r));
+    return () => {
+      live = false;
+    };
+  }, [id, policy, contract]);
 
   useEffect(() => {
     if (!searching || q.trim().length < 2) return;
@@ -125,6 +141,29 @@ export function InboxAssign({
         </label>
       )}
 
+      {changes.length > 0 && (
+        <fieldset className="rounded-lg border border-border bg-tint/40 px-2.5 py-2">
+          <legend className="px-1 text-xs font-semibold text-purple-900">{t("تغییر در قرارداد هنگام ثبت")}</legend>
+          <input type="hidden" name="changesShown" value="1" />
+          {changes.map((c) => (
+            <label key={c.key} className="flex items-start gap-1.5 py-0.5 text-xs text-body">
+              <input type="checkbox" name="change" value={c.key} defaultChecked={c.checked} className="mt-0.5 accent-purple-600" />
+              <span>
+                {c.key === "police" ? t("پلیسه دانلود شد: بله") : (
+                  <>
+                    {t(c.key === "number" ? "شماره قرارداد" : c.key === "start" ? "تاریخ شروع" : "تاریخ اتمام")}:{" "}
+                    <span className="font-latin text-secondary">{c.key === "number" ? (c.old ?? t("خالی")) : c.old ? dmy(c.old) : t("خالی")}</span>
+                    {" ← "}
+                    <span className="font-latin font-semibold">{c.key === "number" ? c.value : dmy(c.value)}</span>
+                    {!c.checked && <span className="ms-1 text-warning">{t("(فاصله زیاد — بررسی کنید)")}</span>}
+                  </>
+                )}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <div className="flex flex-col gap-1">
           <label className="flex items-center gap-1.5 text-xs text-body">
@@ -132,8 +171,8 @@ export function InboxAssign({
             {t("نمایش به مشتری در اپ و پنل")}
           </label>
           <label className="flex items-center gap-1.5 text-xs text-body">
-            <input type="checkbox" name="followUp" defaultChecked={followUp && !outgoing} className="accent-purple-600" />
-            {outgoing ? t("تسک پیگیری (این نامه از خود تعرفه است)") : t("تسک پیگیری برای مسئول مشتری (فردا)")}
+            <input type="checkbox" name="followUp" defaultChecked={followUp && !outgoing && !policy} disabled={policy} className="accent-purple-600" />
+            {policy ? t("بیمه‌نامه: بدون تسک پیگیری") : outgoing ? t("تسک پیگیری (این نامه از خود تعرفه است)") : t("تسک پیگیری برای مسئول مشتری (فردا)")}
           </label>
         </div>
         <button type="submit" disabled={!person || pending} className="press rounded-full bg-purple-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-purple-900 disabled:opacity-50">

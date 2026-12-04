@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { canAccessPipeline } from "@/lib/permissions";
 import { writeMode } from "@/lib/dynamics/write";
 import { contractsOf } from "@/lib/crm/doc-inbox/match";
+import { isPolicy } from "@/lib/crm/doc-inbox/summary";
 import { archiveInbox, commentInbox, parkInbox, referInbox, restoreInbox, setInboxVisible } from "@/lib/crm/doc-inbox/actions";
 import { InboxUpload } from "@/components/crm/inbox/InboxUpload";
 import { InboxAssign } from "@/components/crm/inbox/InboxAssign";
@@ -121,6 +122,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
                         visible={d.visibleToCustomer}
                         followUp={d.followUp}
                         outgoing={d.outgoing}
+                        policy={isPolicy(d.summary)}
                         dry={dry}
                       />
                       <OtherActions d={d} tab={tab} staff={staff} />
@@ -270,6 +272,14 @@ async function FiledSide({ d }: { d: InboxDocument }) {
         {t("ثبت توسط {name} · {date}", { name: d.filedByName ?? "—", date: d.filedAt?.toLocaleString(intl, { calendar: "gregory", dateStyle: "short", timeStyle: "short" }) ?? "" })}
         {d.filedDry && <span className="ms-1 rounded bg-warning-bg px-1 text-warning">{t("آزمایشی")}</span>}
       </p>
+      {Array.isArray(d.crmChanges) && d.crmChanges.length > 0 && (
+        <p className="text-xs text-secondary">
+          {t("در قرارداد تغییر کرد:")}{" "}
+          {(d.crmChanges as { field: string }[])
+            .map((c) => t(c.field === "new_police_downloaded" ? "پلیسه دانلود شد" : c.field === "new_shomareh" ? "شماره قرارداد" : c.field === "new_startdate" ? "تاریخ شروع" : "تاریخ اتمام"))
+            .join("، ")}
+        </p>
+      )}
       <p className="text-xs text-secondary">{d.crmTaskId ? t("تسک پیگیری برای مسئول مشتری ساخته شد.") : d.followUp && !d.outgoing && !d.filedDry ? t("تسک پیگیری ساخته نشد.") : t("بدون تسک پیگیری")}</p>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
         <form action={setInboxVisible} className="flex items-center gap-1.5">

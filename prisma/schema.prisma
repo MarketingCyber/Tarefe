@@ -1066,6 +1066,7 @@ model InboxDocument {
   followUp       Boolean @default(true) // create a follow-up task for the customer's owner when filed
   crmTaskId      String? // that task in the old CRM (cancelled on undo)
   numberSet      String? // Vertragsnummer the inbox wrote into an empty contract field (cleared again on undo)
+  crmChanges     Json? // contract fields changed when filed (policy: police downloaded, number, start / end) with old values, for undo
   visibleToCustomer Boolean @default(false)
   uploadedById   String
   uploadedByName String
