@@ -37,6 +37,28 @@ async function contacts(): Promise<Contact[]> {
   return list;
 }
 
+/**
+ * Every contract number in the old CRM with its customer — for letters whose name is not found (spelling «Sedighi» /
+ * «Sediqi», a shortened surname, a company as policyholder, machine-made BiPRO letters; 16 of 26 such letters on
+ * 2026-12-04 carried a known number). Placeholders (000000, XXXXXXX) and numbers shared by several customers are left out.
+ */
+let numCache: { at: number; rows: { n: string; contact: string }[] } | null = null;
+async function contractNumbers() {
+  if (numCache && Date.now() - numCache.at < 10 * 60_000) return numCache.rows;
+  const raw = await prisma.$queryRaw<{ n: string; contact: string | null }[]>`
+    SELECT data->>'new_shomareh' AS n, lower(data->>'_customerid_value') AS contact
+    FROM crm_records WHERE entity = 'opportunity' AND "deletedAt" IS NULL AND coalesce(data->>'new_shomareh', '') <> ''`;
+  const owners = new Map<string, Set<string>>();
+  for (const r of raw) {
+    const n = alnum(r.n);
+    if (!r.contact || n.length < 7 || !/\d/.test(n) || /^(.)\1+$/.test(n) || /^0+$/.test(n.replace(/X/g, "0"))) continue;
+    owners.set(n, (owners.get(n) ?? new Set()).add(r.contact));
+  }
+  const rows = [...owners].filter(([, c]) => c.size === 1).map(([n, c]) => ({ n, contact: [...c][0] }));
+  numCache = { at: Date.now(), rows };
+  return rows;
+}
+
 /** The old-CRM contracts of a customer (for the suggestion and for the person choosing another one). */
 export async function contractsOf(contactId: string): Promise<ContractRow[]> {
   const rows = await prisma.crmRecord.findMany({
@@ -108,6 +130,29 @@ export async function matchLetter(r: Reading): Promise<Match> {
     .slice(0, 4);
 
   const asCustomer = (c: Contact) => ({ id: c.id, name: c.full || `${c.first} ${c.last}`, no: c.no || null });
+  const flat = alnum(r.text);
+
+  // The name found nobody, or several people: a contract number in the letter that belongs to exactly one customer decides.
+  const sureByName = scored.length === 1 || (scored.length > 1 && scored[0].score - scored[1].score >= 3);
+  if (!sureByName) {
+    // Only numbers printed next to a contract-number label: two CRM contracts carry an insurer's agent number
+    // (019135-000, V90803001452) that appears in many unrelated letters.
+    const printed = r.numbers.map((x) => alnum(x.slice(x.indexOf(":") + 1))).filter((n) => n.length >= 7);
+    const owners = new Set((await contractNumbers()).filter((x) => printed.some((p) => p.includes(x.n))).map((x) => x.contact));
+    const owner = owners.size === 1 ? (await contacts()).find((c) => c.id.toLowerCase() === [...owners][0]) : undefined;
+    if (owner) {
+      const list = await contractsOf(owner.id);
+      const byNumber = list.filter((c) => alnum(c.number).length >= 7 && flat.includes(alnum(c.number)));
+      return {
+        customer: asCustomer(owner),
+        candidates: scored.filter((s) => s.c.id !== owner.id).map((s) => asCustomer(s.c)),
+        sure: true,
+        contract: byNumber[0] ?? null,
+        confidence: byNumber.length ? "number" : "customer",
+        reason: "نام در CRM پیدا نشد یا چند نفر بودند؛ مشتری از روی شماره قرارداد در نامه پیدا شد.",
+      };
+    }
+  }
   if (!scored.length) return { customer: null, candidates: [], sure: false, contract: null, confidence: "none", reason: "مشتری‌ای با نام این نامه در CRM پیدا نشد." };
   const sure = scored.length === 1 || scored[0].score - scored[1].score >= 3;
   const customer = asCustomer(scored[0].c);
@@ -115,7 +160,6 @@ export async function matchLetter(r: Reading): Promise<Match> {
   if (!sure) return { customer, candidates, sure, contract: null, confidence: "none", reason: "چند مشتری با نام‌های مشابه — یک نفر باید انتخاب کند." };
 
   const list = await contractsOf(customer.id);
-  const flat = alnum(r.text);
   const byNumber = list.filter((c) => alnum(c.number).length >= 5 && flat.includes(alnum(c.number)));
   if (byNumber.length) return { customer, candidates, sure, contract: byNumber[0], confidence: "number", reason: "شماره قرارداد در نامه آمده است." };
 

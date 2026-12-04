@@ -49,7 +49,7 @@ export const INSURERS = [
 ];
 
 const NUMBER_LABEL =
-  /(Versicherungsschein-?\s?Nummer|Versicherungsscheinnummer|Versicherungsschein-?Nr\.?|Vertragsnummer|Vertrags-?Nr\.?|Versicherungsnummer|Versicherungs-Nr\.?|Kundennummer|Policennummer|Kunden-?Nr\.?)\s*:?\s*([A-Z0-9][A-Z0-9 .\-\/]{4,24})/gi;
+  /(Versicherungsschein-?\s?Nummer|Versicherungsscheinnummer|Versicherungsschein-?Nr\.?|Vertragsnummer|Vertrags-?Nr\.?|Versicherungsnummer|Versicherungs-?Nr\.?|Polic?en-?Nr\.?|Kundennummer|Policennummer|Kunden-?Nr\.?)\s*:?\s*([A-Z0-9][A-Z0-9 .\-\/]{4,24})/gi;
 const DATE =
   /(\d{1,2}\.\s?(?:\d{1,2}\.|Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)\s?\d{4})/;
 
@@ -75,6 +75,11 @@ export function readLetter(text: string): Reading {
   if (!addressee) {
     const s = /Sehr geehrte[r]? (Herr|Frau) ([A-ZÄÖÜ][\wäöüß\-]+(?: [A-ZÄÖÜ][\wäöüß\-]+)?)/.exec(flat);
     if (s) addressee = `${s[1]} ${s[2]}`;
+  }
+  if (!addressee) {
+    // Fonds Finanz cover pages / application forms: «Versicherungsnehmer/ in Vorname: Jamal … Name: Barizi» (2026-12-04).
+    const v = /Vorname:\s*([A-ZÄÖÜ][\wäöüß\-]+(?: [A-ZÄÖÜ][\wäöüß\-]+)?)[\s\S]{0,80}?\bName:\s*([A-ZÄÖÜ][\wäöüß\-]+(?: [A-ZÄÖÜ][\wäöüß\-]+)?)/.exec(text);
+    if (v) addressee = `${v[1]} ${v[2]}`;
   }
   const head = text.slice(0, 2500).replace(/\s+/g, " ");
   const docType = TYPES.find(([, re]) => re.test(head))?.[0] ?? TYPES.find(([, re]) => re.test(flat))?.[0] ?? null;
