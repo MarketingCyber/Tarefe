@@ -18,6 +18,9 @@ services:
     environment:
       DATABASE_URL: postgresql://tarefe:${POSTGRES_PASSWORD}@db:5432/tarefe_prod
       DOCUMENT_UPLOAD_DIR: /data/uploads
+      # 2026-12-04: next-server was OOM-killed 6x in 3 days at the 1 GB cap (heap growth + libvips image resizing).
+      NODE_OPTIONS: --max-old-space-size=1280
+      VIPS_CONCURRENCY: "1"
     ports:
       - "127.0.0.1:3100:3000"
     networks:
@@ -28,7 +31,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    mem_limit: 1g
+    mem_limit: 2g
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "5" }
