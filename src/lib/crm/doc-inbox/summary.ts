@@ -11,6 +11,7 @@ const AMOUNT = String.raw`(?<![\d.])(\d{1,3}(?:\.\d{3})*,\d{2})\s*(?:EUR|Euro|�
 
 // What the letter is, in the operator's words; the first match wins (specific before general).
 const KINDS: [RegExp, string][] = [
+  [/stornogefahr/i, "هشدار خطر لغو (Stornogefahr)"],
   [/kündigungsbestätigung|bestätigen (wir )?(die |ihre )?kündigung|kündigung.{0,40}bestätig|bestätigung der vertragsbeendigung|ihr vertrag zum .{0,14} endet/i, "تأیید لغو قرارداد"],
   [/neuantrag|antrag auf mitgliedschaft/i, "درخواست بیمه جدید (ارسال‌شده به شرکت)"],
   [/antragsannahme|annahme ihres antrags|bestätigen den eingang und die annahme/i, "تأیید پذیرش درخواست بیمه"],
@@ -65,7 +66,8 @@ const first = (re: RegExp, text: string) => re.exec(text)?.[re.exec(text)!.lengt
 /** Tarefe's own outgoing e-mails / letters (e.g. a request to Fonds Finanz printed to PDF): no follow-up task. */
 export function isOutgoing(text: string): boolean {
   const head = text.slice(0, 600);
-  return /Von:\s*\S+@tarefe\.de/i.test(head) || /^\s*Tarefe GbR/m.test(head);
+  // «Tarefe GbR» only as the sender at the very top — as addressee (Fonds Finanz letters) it is an incoming letter.
+  return /Von:\s*\S+@tarefe\.de/i.test(head) || /^\s*Tarefe GbR/.test(head);
 }
 
 export function summarize(text: string, insurer: string | null, numbers: string[]): { summary: string; asks: string[] } {
@@ -135,7 +137,7 @@ export function letterDates(text: string): { start: string | null; end: string |
  * Letters that need the operator (owner's boss 2026-12-04: non-payment, cancellation, … — Ms. Saadati may add more):
  * these get a follow-up task for the customer's owner by default; every other letter only when the person ticks it.
  */
-export const IMPORTANT_KINDS = ["اخطار پرداخت", "تأیید لغو قرارداد", "لغو قرارداد", "خسارت"];
+export const IMPORTANT_KINDS = ["هشدار خطر لغو", "اخطار پرداخت", "تأیید لغو قرارداد", "لغو قرارداد", "خسارت"];
 export function isImportant(summary: string | null | undefined): boolean {
   const s = summary ?? "";
   const kind = s.split("\n")[0] ?? "";
