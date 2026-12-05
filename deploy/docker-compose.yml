@@ -72,8 +72,10 @@ services:
     command:
       - |
         while true; do
+          # After a host reboot Docker restarts this container without waiting for db (2026-12-05: empty dump).
+          until pg_isready -q; do sleep 5; done
           f=/backups/tarefe_prod_$$(date +%Y-%m-%d_%H%M).dump
-          pg_dump -Fc -f "$$f" && pg_restore --list "$$f" >/dev/null && echo "backup ok: $$f" || echo "BACKUP FAILED: $$f"
+          pg_dump -Fc -f "$$f" && pg_restore --list "$$f" >/dev/null && echo "backup ok: $$f" || { echo "BACKUP FAILED: $$f"; rm -f "$$f"; }
           find /backups -name 'tarefe_prod_*.dump' -mtime +14 -delete
           sleep 86400
         done
