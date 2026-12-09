@@ -61,7 +61,7 @@ export default async function OldCrmRecordPage({ params }: { params: Promise<{ e
         {r.label}{" "}
         <span className="font-latin text-[11px] text-secondary/70">{r.name}</span>
       </dt>
-      <dd className="break-words text-purple-900">
+      <dd className="whitespace-pre-line break-words text-purple-900">
         {r.value?.link ? (
           <Link href={`/ops/old-crm/${r.value.link.entity}/${r.value.link.id}`} className="text-purple-600 hover:underline">{r.value.text}</Link>
         ) : (

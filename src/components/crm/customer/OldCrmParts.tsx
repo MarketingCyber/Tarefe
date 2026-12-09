@@ -275,11 +275,23 @@ export function FilterChip({ href, active, children }: { href: string; active: b
 
 /** Text with its http(s) links clickable (notes often point at files on cdn.tarefe.de). */
 function Linkified({ text }: { text: string }) {
-  const parts = text.split(/(https?:\/\/[^\s<>"]+)/g);
+  // The old CRM's file plugin leaves "##https://cdn.tarefe.de/<table>/<id>.<ext>" in the note text once a file is moved
+  // to the CDN (operators 2026-12-09: shown as a cut-off address) — shown as a file button instead.
+  const parts = text.replace(/#{2}(?=https?:\/\/cdn\.tarefe\.de\/)/g, "").split(/(https?:\/\/[^\s<>"]+)/g);
   return (
     <>
       {parts.map((part, i) =>
-        i % 2 ? (
+        i % 2 && /^https?:\/\/cdn\.tarefe\.de\//.test(part) ? (
+          <a
+            key={i}
+            href={part}
+            target="_blank"
+            rel="noreferrer"
+            className="mx-0.5 inline-flex items-center gap-1 rounded-full border border-border-strong px-2 py-0.5 align-middle text-xs font-medium text-purple-900 hover:border-purple-600"
+          >
+            <Paperclip size={12} aria-hidden /> <span className="font-latin">{(part.match(/\.([a-z0-9]{2,5})$/i)?.[1] ?? "file").toUpperCase()}</span>
+          </a>
+        ) : i % 2 ? (
           <a key={i} href={part} target="_blank" rel="noreferrer" className="font-latin text-purple-600 underline">
             {part.replace(/^https?:\/\//, "").slice(0, 60)}
             {part.length > 68 ? "…" : ""}

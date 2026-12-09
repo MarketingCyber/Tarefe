@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { canAccessPipeline } from "@/lib/permissions";
 import { CALL_RESULTS, CONTACT_FIELDS, LEAD_CLOSE_REASONS, LEAD_OPEN_REASONS, LEAD_STAGES, assignableUsers, writeMode } from "@/lib/dynamics/write";
 import { personKeys } from "@/lib/dynamics/identity";
+import { plainText } from "@/lib/dynamics/view";
 import { AssignForm, ContactEditForm, CallResultForm, CloseLeadForm, LeadStatusForm, QualifyLeadForm, ScheduleCallForm, UploadFileForm } from "@/components/crm/customer/CrmEditForms";
 
 import { getOpsI18n } from "@/lib/ops-i18n/server";
@@ -120,7 +121,7 @@ export async function ContactEditPanel({ id, data, returnPath }: { id: string; d
   const values: Record<string, string> = {};
   for (const f of CONTACT_FIELDS) {
     const v = data[f];
-    if (typeof v === "string") values[f] = f === "birthdate" ? v.slice(0, 10) : v.split(String.fromCharCode(13)).join("");
+    if (typeof v === "string") values[f] = f === "birthdate" ? v.slice(0, 10) : f === "description" ? plainText(v) : v.split(String.fromCharCode(13)).join("");
   }
   return (
     <details className="group rounded-2xl border border-border bg-white p-4">

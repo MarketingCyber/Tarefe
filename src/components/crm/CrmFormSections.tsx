@@ -46,7 +46,7 @@ export async function CrmFormSections({
     if (type === "DateTime" && typeof raw === "string" && raw) {
       const d = new Date(raw);
       if (Number.isNaN(d.getTime())) return null;
-      const dateOnly = /T00:00:00(Z)?$/.test(raw) || /T2[23]:00:00(Z)?$/.test(raw);
+      const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw) || /T00:00:00(Z)?$/.test(raw) || /T2[23]:00:00(Z)?$/.test(raw);
       return { text: dateOnly ? d.toLocaleDateString(intl, { calendar: "gregory", timeZone: "Europe/Berlin" }) : d.toLocaleString(intl, { calendar: "gregory", dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" }) };
     }
     const v = fieldValue(data, name, type);

@@ -101,7 +101,8 @@ export function fieldValue(data: Data, name: string, type: string): FieldValue {
     const d = new Date(raw);
     if (!Number.isNaN(d.getTime())) return { text: new Intl.DateTimeFormat("sv-SE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" }).format(d) };
   }
-  return { text: String(raw) };
+  // Rich-text fields (description …) come as HTML from Dynamics: shown as plain text with their line breaks.
+  return { text: typeof raw === "string" ? plainText(raw) : String(raw) };
 }
 
 /** Records in other mirrored tables that point at this record (e.g. a customer's contracts, tickets, notes). */

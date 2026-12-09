@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { crmDelete, crmGet, crmWrite } from "@/lib/dynamics/client";
 import { mirrorReadPath, saveMirrorRecords } from "@/lib/dynamics/sync";
+import { plainText } from "@/lib/dynamics/view";
 
 /**
  * Write-back from /ops to the old CRM (phase 2 of docs/crm-redesign/04-migration-plan.md): Dynamics stays the system of
@@ -638,6 +639,13 @@ export const CONTACT_FIELDS = [
 export type ContactField = (typeof CONTACT_FIELDS)[number];
 const FIELD_MAX: Partial<Record<ContactField, number>> = { description: 2000, new_iban: 40, new_bic: 15, new_plz: 10, new_hausnummer: 20 };
 
+/** Plain text → the rich-text HTML Dynamics' own description editor writes (one <div> per line), so the old CRM shows the line breaks. */
+function descriptionHtml(text: string): string {
+  const esc = (l: string) => l.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const lines = text.split(/\n/).map((l) => `<div>${l.trim() ? esc(l) : "&nbsp;"}</div>`).join("");
+  return `<div data-wrapper="true" style="font-family:'Segoe UI','Helvetica Neue',sans-serif; font-size:9pt">${lines}</div>`;
+}
+
 export async function updateContact(id: string, input: Partial<Record<ContactField, string>>, actor: { id: string; name: string }): Promise<number> {
   const mode = writeMode();
   if (mode === "off") throw new WriteRefused("نوشتن در CRM قدیم خاموش است.");
@@ -656,10 +664,12 @@ export async function updateContact(id: string, input: Partial<Record<ContactFie
     if (f === "new_iban" && v && !/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(v)) throw new WriteRefused("IBAN معتبر نیست.");
     if (f === "lastname" && !v) throw new WriteRefused("نام خانوادگی نمی‌تواند خالی باشد.");
     v = v.slice(0, FIELD_MAX[f] ?? 200);
-    const old = typeof cur[f] === "string" ? String(cur[f]).replace(/\r\n/g, "\n").trim() : "";
+    // The description is rich text (HTML) in Dynamics: compared and logged as plain text, written back as HTML.
+    const raw = typeof cur[f] === "string" ? String(cur[f]).replace(/\r\n/g, "\n") : "";
+    const old = (f === "description" ? plainText(raw) : raw).trim();
     const oldCmp = f === "birthdate" ? old.slice(0, 10) : old;
     if (v === oldCmp) continue;
-    body[f] = v || null;
+    body[f] = !v ? null : f === "description" ? descriptionHtml(v) : v;
     changes.push(`${f}: «${oldCmp.slice(0, 120)}» → «${v.slice(0, 120)}»`);
   }
   if (!changes.length) throw new WriteRefused("تغییری داده نشده.");
