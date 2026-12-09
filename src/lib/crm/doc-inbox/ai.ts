@@ -106,7 +106,8 @@ function normalise(a: AiLetter): AiLetter {
   const want = START[a.kind];
   if (want && !title.startsWith(want)) title = `${want} – ${title}`;
   if (!want && TAGGED.test(title)) title = `نامه: ${title}`;
-  return { ...a, title, facts: a.facts.trim(), action: a.action?.trim() || null };
+  const action = a.action?.trim().replace(/^(نکته|نیاز به اقدام)\s*[:：]\s*/, "").trim() || null;
+  return { ...a, title, facts: a.facts.trim(), action };
 }
 
 /** The operator's summary: title, facts, then «نیاز به اقدام» (or «نکته» on bills). */

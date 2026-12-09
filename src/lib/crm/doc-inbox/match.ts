@@ -207,7 +207,10 @@ export async function matchAi(ai: { contractNumbers: string[]; plates: string[];
   const nums = ai.contractNumbers.map(alnum).filter((n) => n.length >= 7 && /\d/.test(n) && !BAD_NUMBERS.has(n));
   const plates = ai.plates.map(alnum).filter((p) => p.length >= 4);
   const all = await opportunities();
-  const sameNum = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 8 && (a.includes(b) || b.includes(a)));
+  // Also the digits alone without leading zeros: ERGO prints «KR074520887», the CRM holds «KR 74520887-600042497».
+  const core = (s: string) => (s.match(/\d+/g) ?? []).map((d) => d.replace(/^0+/, "")).sort((x, y) => y.length - x.length)[0] ?? "";
+  const sameNum = (a: string, b: string) =>
+    a === b || (Math.min(a.length, b.length) >= 8 && (a.includes(b) || b.includes(a))) || (core(a).length >= 8 && b.replace(/\D/g, "").includes(core(a)));
   const byNum = all.filter((o) => o.n.length >= 7 && !BAD_NUMBERS.has(o.n) && !/^(.)\1+$/.test(o.n) && nums.some((n) => sameNum(n, o.n)));
   const byPlate = byNum.length ? [] : all.filter((o) => o.plate && plates.includes(o.plate));
   let hits = byNum.length ? byNum : byPlate;
