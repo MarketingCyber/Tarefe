@@ -1,9 +1,9 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { canAccessPipeline } from "@/lib/permissions";
-import { CALL_RESULTS, LEAD_CLOSE_REASONS, LEAD_OPEN_REASONS, LEAD_STAGES, assignableUsers, writeMode } from "@/lib/dynamics/write";
+import { CALL_RESULTS, CONTACT_FIELDS, LEAD_CLOSE_REASONS, LEAD_OPEN_REASONS, LEAD_STAGES, assignableUsers, writeMode } from "@/lib/dynamics/write";
 import { personKeys } from "@/lib/dynamics/identity";
-import { AssignForm, CallResultForm, CloseLeadForm, LeadStatusForm, QualifyLeadForm, ScheduleCallForm, UploadFileForm } from "@/components/crm/customer/CrmEditForms";
+import { AssignForm, ContactEditForm, CallResultForm, CloseLeadForm, LeadStatusForm, QualifyLeadForm, ScheduleCallForm, UploadFileForm } from "@/components/crm/customer/CrmEditForms";
 
 import { getOpsI18n } from "@/lib/ops-i18n/server";
 /**
@@ -106,4 +106,35 @@ async function leadCustomerName(data: Record<string, unknown>): Promise<string |
     if (matches.length === 1) return String((matches[0].data as Record<string, unknown>).fullname ?? "مشتری موجود");
   }
   return null;
+}
+
+/**
+ * «ویرایش اطلاعات و توضیحات» on the customer page (operators 2026-12-09): name, birth date, contact details, address,
+ * IBAN / BIC and the description, written to Dynamics first. Hidden when writing is off or the viewer isn't staff.
+ */
+export async function ContactEditPanel({ id, data, returnPath }: { id: string; data: Record<string, unknown>; returnPath: string }) {
+  const { t } = await getOpsI18n();
+  const mode = writeMode();
+  const session = await auth();
+  if (mode === "off" || !session?.user?.id || !canAccessPipeline(session.user.role)) return null;
+  const values: Record<string, string> = {};
+  for (const f of CONTACT_FIELDS) {
+    const v = data[f];
+    if (typeof v === "string") values[f] = f === "birthdate" ? v.slice(0, 10) : v.split(String.fromCharCode(13)).join("");
+  }
+  return (
+    <details className="group rounded-2xl border border-border bg-white p-4">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
+        <span className="text-sm font-bold text-purple-900">
+          {t("ویرایش اطلاعات و توضیحات")}
+          {mode === "dry" ? t(" (آزمایشی — چیزی ارسال نمی‌شود)") : ""}
+        </span>
+        <span className="shrink-0 rounded-full border border-border-strong px-3 py-1 text-xs font-medium text-purple-900 group-open:hidden">{t("باز کردن")}</span>
+        <span className="hidden shrink-0 rounded-full border border-border-strong px-3 py-1 text-xs font-medium text-purple-900 group-open:inline">{t("بستن")}</span>
+      </summary>
+      <div className="mt-4">
+        <ContactEditForm entity="contact" id={id} returnPath={returnPath} dry={mode === "dry"} values={values} />
+      </div>
+    </details>
+  );
 }

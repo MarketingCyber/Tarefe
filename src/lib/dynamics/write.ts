@@ -625,3 +625,45 @@ export async function cancelInboxTask(taskId: string, actor: { id: string; name:
   }
   await log(actor.id, "task", taskId, mode === "on" ? "inbox_task_cancelled" : "inbox_task_cancelled_dry_run", `by ${actor.name}`);
 }
+
+/**
+ * Customer details and «توضیحات» edited from the new CRM (operators 2026-12-09: «description can't be edited, how do we
+ * correct customer data?»). Only these fields, only the ones that changed; empty = cleared. Dynamics builds the full
+ * name from first + last name. Logged with the old value, then read back into the mirror.
+ */
+export const CONTACT_FIELDS = [
+  "firstname", "lastname", "birthdate", "emailaddress1", "mobilephone", "telephone1",
+  "new_strasse", "new_hausnummer", "new_plz", "new_stadt", "new_iban", "new_bic", "description",
+] as const;
+export type ContactField = (typeof CONTACT_FIELDS)[number];
+const FIELD_MAX: Partial<Record<ContactField, number>> = { description: 2000, new_iban: 40, new_bic: 15, new_plz: 10, new_hausnummer: 20 };
+
+export async function updateContact(id: string, input: Partial<Record<ContactField, string>>, actor: { id: string; name: string }): Promise<number> {
+  const mode = writeMode();
+  if (mode === "off") throw new WriteRefused("نوشتن در CRM قدیم خاموش است.");
+  if (!GUID.test(id)) throw new WriteRefused("رکورد نامعتبر است.");
+  const row = await prisma.crmRecord.findFirst({ where: { entity: "contact", crmId: { equals: id, mode: "insensitive" }, deletedAt: null }, select: { data: true } });
+  if (!row) throw new WriteRefused("این مشتری در CRM قدیم پیدا نشد.");
+  const cur = row.data as Record<string, unknown>;
+  const body: Record<string, string | null> = {};
+  const changes: string[] = [];
+  for (const f of CONTACT_FIELDS) {
+    if (input[f] === undefined) continue;
+    let v = input[f]!.replace(/\r\n/g, "\n").trim();
+    if (f === "new_iban" || f === "new_bic") v = v.replace(/\s+/g, "").toUpperCase();
+    if (f === "emailaddress1" && v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) throw new WriteRefused("ایمیل معتبر نیست.");
+    if (f === "birthdate" && v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new WriteRefused("تاریخ تولد معتبر نیست.");
+    if (f === "new_iban" && v && !/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(v)) throw new WriteRefused("IBAN معتبر نیست.");
+    if (f === "lastname" && !v) throw new WriteRefused("نام خانوادگی نمی‌تواند خالی باشد.");
+    v = v.slice(0, FIELD_MAX[f] ?? 200);
+    const old = typeof cur[f] === "string" ? String(cur[f]).replace(/\r\n/g, "\n").trim() : "";
+    const oldCmp = f === "birthdate" ? old.slice(0, 10) : old;
+    if (v === oldCmp) continue;
+    body[f] = v || null;
+    changes.push(`${f}: «${oldCmp.slice(0, 120)}» → «${v.slice(0, 120)}»`);
+  }
+  if (!changes.length) throw new WriteRefused("تغییری داده نشده.");
+  if (mode === "on") await writeAndReadBack("contact", id, body);
+  await log(actor.id, "contact", id, mode === "on" ? "contact_updated" : "contact_updated_dry_run", `Customer data changed by ${actor.name}: ${changes.join("; ")}`.slice(0, 4000));
+  return changes.length;
+}

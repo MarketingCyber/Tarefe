@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
-import { assignCrmRecord, callResultAction, closeCrmLead, linkCrmLeads, qualifyLeadAction, scheduleCrmCall, updateCrmLead, uploadCrmFile, type QualifyResult, type WriteResult } from "@/lib/crm/crm-write-actions";
+import { assignCrmRecord, callResultAction, updateCrmContact, closeCrmLead, linkCrmLeads, qualifyLeadAction, scheduleCrmCall, updateCrmLead, uploadCrmFile, type QualifyResult, type WriteResult } from "@/lib/crm/crm-write-actions";
 
 import { useOpsI18n } from "@/lib/ops-i18n/client";
 /**
@@ -350,6 +350,47 @@ export function QualifyLeadForm({ customerName, ...common }: Common & { customer
           {t("انصراف")}
         </button>
         {state && !state.ok && <span className="text-xs text-danger">{state.message}</span>}
+      </div>
+    </form>
+  );
+}
+
+/** Customer details and «توضیحات» (operators 2026-12-09): the current values pre-filled, only changed fields are sent. */
+export function ContactEditForm({ values, ...common }: Common & { values: Record<string, string> }) {
+  const { t } = useOpsI18n();
+  const [state, action, pending] = useActionState<WriteResult, FormData>(updateCrmContact, null);
+  const input = (name: string, text: string, extra: Record<string, string> = {}) => (
+    <label className="block">
+      <span className={label}>{t(text)}</span>
+      <input name={name} defaultValue={values[name] ?? ""} className={`${field} mt-1`} {...extra} />
+    </label>
+  );
+  return (
+    <form action={action} className="space-y-3">
+      <Hidden {...common} />
+      <label className="block">
+        <span className={label}>{t("توضیحات")}</span>
+        <textarea name="description" defaultValue={values.description ?? ""} rows={5} maxLength={2000} className={`${field} mt-1 leading-relaxed`} />
+      </label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {input("firstname", "نام")}
+        {input("lastname", "نام خانوادگی", { required: "" })}
+        {input("birthdate", "تاریخ تولد", { type: "date", dir: "ltr" })}
+        {input("emailaddress1", "ایمیل", { type: "email", dir: "ltr" })}
+        {input("mobilephone", "موبایل", { dir: "ltr" })}
+        {input("telephone1", "تلفن", { dir: "ltr" })}
+        {input("new_strasse", "خیابان", { dir: "ltr" })}
+        {input("new_hausnummer", "پلاک", { dir: "ltr" })}
+        {input("new_plz", "کد پستی", { dir: "ltr" })}
+        {input("new_stadt", "شهر", { dir: "ltr" })}
+        {input("new_iban", "IBAN", { dir: "ltr" })}
+        {input("new_bic", "BIC", { dir: "ltr" })}
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" disabled={pending} className={primary}>
+          {pending ? t("در حال ثبت…") : t("ذخیره در CRM قدیم")}
+        </button>
+        <Result state={state} dry={common.dry} />
       </div>
     </form>
   );

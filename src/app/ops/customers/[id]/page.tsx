@@ -1,7 +1,7 @@
 import { plainText } from "@/lib/dynamics/view";
 import { Panel } from "@/components/crm/Panel";
 import { notFound, redirect } from "next/navigation";
-import { CrmEditPanel } from "@/components/crm/customer/CrmEditPanel";
+import { ContactEditPanel, CrmEditPanel } from "@/components/crm/customer/CrmEditPanel";
 import { CustomerLinkForm, CustomerLinkStatus } from "@/components/crm/customer/CustomerLinkForms";
 import { writeMode } from "@/lib/dynamics/write";
 import { JumpToNote } from "@/components/crm/customer/JumpToNote";
@@ -16,7 +16,7 @@ import { TABLE_LABELS } from "@/lib/dynamics/view";
 import { ActivityTimeline } from "@/components/crm/ActivityTimeline";
 import { TaskList } from "@/components/crm/TaskList";
 import { QuickAddTask } from "@/components/crm/QuickAddTask";
-import { ContractCard, FilterChip, HISTORY_TYPES, HistoryItem, TicketCard, happenedAt, shown, shownDate } from "@/components/crm/customer/OldCrmParts";
+import { ContractCard, FilterChip, HISTORY_TYPES, HistoryItem, TaskDue, TicketCard, happenedAt, shown, shownDate } from "@/components/crm/customer/OldCrmParts";
 import { Badge, type BadgeTone } from "@/components/shared/Badge";
 import { ConfirmDeleteForm } from "@/components/shared/ConfirmDeleteForm";
 import { uploadDocument, deleteDocument } from "@/lib/document-actions";
@@ -102,6 +102,7 @@ export default async function CustomerDetailPage({
   const historyFiltered = history && HISTORY_TYPES[history] ? historyAll.filter((r) => r.entity === history) : historyAll;
   const historyShown = all ? historyFiltered : historyFiltered.slice(0, HISTORY_PAGE);
   const openCrmTasks = (related.task ?? []).filter((x) => Number(x.data.statecode) === 0).sort((a, b) => happenedAt(a) - happenedAt(b));
+  const tasksOf = (id: string) => openCrmTasks.filter((x) => String(x.data._regardingobjectid_value ?? "").toLowerCase() === id.toLowerCase());
   const others = Object.entries(related).filter(([entity]) => !OWN_SECTION.has(entity));
 
   const relatedLeads = account
@@ -228,6 +229,11 @@ export default async function CustomerDetailPage({
         </section>
       )}
       </div>
+      {contact && (
+        <div className="mt-4">
+          <ContactEditPanel id={contact.crmId} data={c} returnPath={self} />
+        </div>
+      )}
 
       <nav className="mt-4 flex flex-wrap gap-1.5" aria-label={t("بخش‌های پروفایل")}>
         {(
@@ -268,7 +274,7 @@ export default async function CustomerDetailPage({
             ) : (
               <div className="space-y-2">
                 {activeContracts.map((r) => (
-                  <ContractCard key={r.crmId} r={r} />
+                  <ContractCard key={r.crmId} r={r} tasks={tasksOf(r.crmId)} />
                 ))}
                 {activeSite.map((ct) => (
                   <SiteContract key={ct.id} ct={ct} />
@@ -287,7 +293,7 @@ export default async function CustomerDetailPage({
               </summary>
               <div className="mt-3 space-y-2">
                 {inactiveContracts.map((r) => (
-                  <ContractCard key={r.crmId} r={r} />
+                  <ContractCard key={r.crmId} r={r} tasks={tasksOf(r.crmId)} />
                 ))}
                 {inactiveSite.map((ct) => (
                   <SiteContract key={ct.id} ct={ct} />
@@ -496,9 +502,12 @@ export default async function CustomerDetailPage({
                     {openCrmTasks.slice(0, 15).map((task) => (
                       <li key={task.crmId} className="rounded-lg border border-border p-2.5 text-sm">
                         <Link href={`/ops/old-crm/task/${task.crmId}`} className="block hover:text-purple-600">
-                          <span className="font-medium text-body">{shown(task.data, "subject") ?? t("تسک")}</span>
+                          <span className="flex flex-wrap items-center gap-2">
+                            <TaskDue data={task.data} />
+                            <span className="font-medium text-body">{shown(task.data, "subject") ?? t("تسک")}</span>
+                          </span>
                           <span className="mt-0.5 block text-xs text-secondary">
-                            {[shownDate(task.data, "scheduledend", false, intl) && t("موعد {date}", { date: shownDate(task.data, "scheduledend", false, intl) }), shown(task.data, "ownerid"), shown(task.data, "regardingobjectid")]
+                            {[shown(task.data, "ownerid"), shown(task.data, "regardingobjectid")]
                               .filter(Boolean)
                               .join(" · ")}
                           </span>

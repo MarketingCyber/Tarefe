@@ -1,4 +1,4 @@
-export type BadgeTone = "neutral" | "purple" | "success" | "warning" | "danger";
+export type BadgeTone = "neutral" | "purple" | "success" | "warning" | "danger" | "info";
 
 const TONE_STYLE: Record<BadgeTone, string> = {
   neutral: "bg-tint text-body",
@@ -6,6 +6,7 @@ const TONE_STYLE: Record<BadgeTone, string> = {
   success: "bg-success-bg text-success",
   warning: "bg-warning-bg text-warning",
   danger: "bg-danger-bg text-danger",
+  info: "bg-info-bg text-info",
 };
 
 /**

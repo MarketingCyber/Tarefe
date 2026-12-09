@@ -67,9 +67,34 @@ function Meta({ items }: { items: [string, string | null][] }) {
   );
 }
 
-export async function ContractCard({ r }: { r: CrmRow }) {
+/**
+ * When an open task is due, as the old CRM colours it (operators 2026-12-09): due today or overdue → red, later → blue.
+ * Days in Berlin time.
+ */
+export type Due = "late" | "today" | "later" | "none";
+export function taskDue(data: Data): Due {
+  const raw = data.scheduledend;
+  if (typeof raw !== "string" || !raw) return "none";
+  const day = (x: Date) => x.toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
+  const due = day(new Date(raw)), today = day(new Date());
+  return due < today ? "late" : due === today ? "today" : "later";
+}
+const DUE_TONE: Record<Due, BadgeTone> = { late: "danger", today: "danger", later: "info", none: "neutral" };
+
+/** The due date of an open task as a coloured chip («امروز», «عقب‌افتاده · date», «موعد date»). */
+export async function TaskDue({ data }: { data: Data }) {
+  const { t, intl } = await getOpsI18n();
+  const due = taskDue(data);
+  const date = shownDate(data, "scheduledend", false, intl);
+  const label = due === "today" ? t("امروز") : due === "late" ? t("عقب‌افتاده · {date}", { date: date ?? "" }) : due === "later" ? t("موعد {date}", { date: date ?? "" }) : t("بدون موعد");
+  return <Badge tone={DUE_TONE[due]}>{label}</Badge>;
+}
+
+/** An old-CRM contract; `tasks` = its open tasks (shown with their due colour, like the old CRM's list). */
+export async function ContractCard({ r, tasks = [] }: { r: CrmRow; tasks?: CrmRow[] }) {
   const { t, tn, intl } = await getOpsI18n();
   const d = r.data;
+  const owner = shown(d, "ownerid");
   const amount = typeof d.new_mablaq === "number" && d.new_mablaq > 0 ? `${d.new_mablaq.toLocaleString("de-DE", { minimumFractionDigits: 2 })} €` : null;
   return (
     <Link href={`/ops/contracts/${r.crmId}`} className="block rounded-xl border border-border p-3 text-sm transition-colors hover:border-purple-600">
@@ -77,6 +102,13 @@ export async function ContractCard({ r }: { r: CrmRow }) {
         <div className="min-w-0">
           <p className="font-medium text-purple-900">{shown(d, "name") ?? t("قرارداد بدون عنوان")}</p>
           <p className="text-xs text-secondary">{[shown(d, "new_category"), shown(d, "parentaccountid"), shown(d, "new_contract_company")].filter(Boolean).join(" · ")}</p>
+          {/* Each contract's own owner, not the customer's (operators 2026-12-09: contracts of one customer can belong to different colleagues). */}
+          {owner && (
+            <p className="mt-1 text-xs">
+              <span className="text-secondary">{t("مسئول")}: </span>
+              <span className="font-semibold text-purple-900">{owner}</span>
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 flex-wrap justify-end gap-1">
           {shown(d, "new_step") && <Badge tone={stateTone(r)}>{shown(d, "new_step")}</Badge>}
@@ -93,9 +125,19 @@ export async function ContractCard({ r }: { r: CrmRow }) {
           [t("مبلغ"), amount && [amount, tn(shown(d, "new_mah"))].filter(Boolean).join(" / ")],
           ["Vertragsnummer", shown(d, "new_shomareh")],
           [t("کد"), shown(d, "new_code")],
-          [t("مسئول"), shown(d, "ownerid")],
         ]}
       />
+      {tasks.length > 0 && (
+        <ul className="mt-2 space-y-1 border-t border-border pt-2">
+          {tasks.map((task) => (
+            <li key={task.crmId} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+              <TaskDue data={task.data} />
+              <span className="min-w-0 text-body">{shown(task.data, "subject") ?? t("تسک")}</span>
+              {shown(task.data, "ownerid") && <span className="text-secondary">· {shown(task.data, "ownerid")}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
     </Link>
   );
 }
@@ -176,6 +218,7 @@ export async function HistoryItem({ r, customerId }: { r: CrmRow; customerId: st
           </span>
           {shown(d, "directioncode") && <span className="text-secondary">{tn(statusFa(shown(d, "directioncode")))}</span>}
           {r.entity === "task" && tn(shown(d, "statecode")) && <span className="text-secondary">{tn(statusFa(shown(d, "statecode")))}</span>}
+          {r.entity === "task" && Number(d.statecode) === 0 && <TaskDue data={d} />}
           <span className="ms-auto whitespace-nowrap text-secondary">{when}</span>
         </div>
         <Link href={recordHref(r)} className="mt-1.5 block text-sm font-semibold text-body hover:text-purple-600 hover:underline">

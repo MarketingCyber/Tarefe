@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { canAccessPipeline } from "@/lib/permissions";
 import { CrmError } from "@/lib/dynamics/client";
-import { addNote, assignRecord, closeActivity, closeLead, scheduleCall, updateLead, uploadFile, WriteRefused } from "@/lib/dynamics/write";
+import { addNote, assignRecord, closeActivity, closeLead, CONTACT_FIELDS, scheduleCall, updateContact, updateLead, uploadFile, WriteRefused } from "@/lib/dynamics/write";
 import { getOpsI18n } from "@/lib/ops-i18n/server";
 
 /**
@@ -220,4 +220,16 @@ export async function bulkLeadsAction(_prev: BulkResult, formData: FormData): Pr
   refresh(formData);
   const done = ids.length - failed.length;
   return { ok: failed.length === 0, message: t("{done} از {total} سرنخ انجام شد.", { done: done.toLocaleString(intl), total: ids.length.toLocaleString(intl) }), failed };
+}
+
+/** Customer details and «توضیحات» (only the fields on the form; unchanged ones are not sent). */
+export async function updateCrmContact(_prev: WriteResult, formData: FormData): Promise<WriteResult> {
+  return run(formData, "اطلاعات مشتری در CRM قدیم ذخیره شد.", async (actor) => {
+    const input: Record<string, string> = {};
+    for (const f of CONTACT_FIELDS) {
+      const v = formData.get(f);
+      if (typeof v === "string") input[f] = v;
+    }
+    await updateContact(String(formData.get("id")), input, actor);
+  });
 }
