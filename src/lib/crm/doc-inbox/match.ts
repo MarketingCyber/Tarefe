@@ -179,3 +179,57 @@ export async function matchLetter(r: Reading): Promise<Match> {
     };
   return { customer, candidates, sure, contract: null, confidence: "customer", reason: "مشتری روشن است؛ قرارداد مناسبی پیدا نشد — روی خود مشتری ثبت می‌شود." };
 }
+
+/**
+ * Matching from the AI reading (owner 2026-12-09, the method used by hand for the Dokumente batches): a contract whose
+ * number is printed in the letter, else a contract with the letter's registration plate; among several, open before
+ * closed and the newest year in the contract name («… 2027» before «… 2026»). All of them must belong to one customer.
+ * Otherwise the name / postcode match above, fed with the name Claude read.
+ */
+type Opp = { id: string; n: string; plate: string; contact: string; name: string; state: number };
+let oppCache: { at: number; rows: Opp[] } | null = null;
+async function opportunities(): Promise<Opp[]> {
+  if (oppCache && Date.now() - oppCache.at < 10 * 60_000) return oppCache.rows;
+  const raw = await prisma.$queryRaw<{ id: string; n: string | null; plate: string | null; contact: string | null; name: string | null; state: number | null }[]>`
+    SELECT "crmId" AS id, data->>'new_shomareh' AS n, data->>'new_pelak' AS plate, lower(data->>'_customerid_value') AS contact,
+           data->>'name' AS name, state FROM crm_records WHERE entity = 'opportunity' AND "deletedAt" IS NULL`;
+  const rows = raw
+    .filter((r) => r.contact)
+    .map((r) => ({ id: r.id, n: alnum(r.n), plate: alnum(r.plate), contact: r.contact!, name: r.name ?? "", state: r.state ?? 0 }));
+  oppCache = { at: Date.now(), rows };
+  return rows;
+}
+// Agent / placeholder numbers that appear in many unrelated letters.
+const BAD_NUMBERS = new Set(["019135000", "V90803001452", "11104668"]);
+const year = (s: string) => Math.max(0, ...[...s.matchAll(/20[2-3]\d/g)].map((m) => Number(m[0])));
+
+export async function matchAi(ai: { contractNumbers: string[]; plates: string[]; customerName: string | null; postcode: string | null }, text: string, reading: Reading): Promise<Match> {
+  const nums = ai.contractNumbers.map(alnum).filter((n) => n.length >= 7 && /\d/.test(n) && !BAD_NUMBERS.has(n));
+  const plates = ai.plates.map(alnum).filter((p) => p.length >= 4);
+  const all = await opportunities();
+  const sameNum = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 8 && (a.includes(b) || b.includes(a)));
+  const byNum = all.filter((o) => o.n.length >= 7 && !BAD_NUMBERS.has(o.n) && !/^(.)\1+$/.test(o.n) && nums.some((n) => sameNum(n, o.n)));
+  const byPlate = byNum.length ? [] : all.filter((o) => o.plate && plates.includes(o.plate));
+  let hits = byNum.length ? byNum : byPlate;
+  const open = hits.filter((o) => o.state === 0);
+  if (open.length) hits = open;
+  const owners = new Set(hits.map((o) => o.contact));
+  if (hits.length && owners.size === 1) {
+    const best = [...hits].sort((a, b) => year(b.name) - year(a.name))[0];
+    const owner = (await contacts()).find((c) => c.id.toLowerCase() === best.contact);
+    const contract = owner ? (await contractsOf(owner.id)).find((c) => c.id.toLowerCase() === best.id.toLowerCase()) : undefined;
+    if (owner && contract)
+      return {
+        customer: { id: owner.id, name: owner.full || `${owner.first} ${owner.last}`, no: owner.no || null },
+        candidates: [],
+        sure: true,
+        contract,
+        confidence: "number",
+        reason: byNum.length ? "شماره قرارداد نامه در CRM پیدا شد." : "پلاک خودروی نامه در CRM پیدا شد.",
+      };
+  }
+  const m = await matchLetter({ ...reading, text, addressee: ai.customerName ?? reading.addressee, numbers: [...reading.numbers, ...ai.contractNumbers.map((n) => `Vertragsnummer: ${n}`)] });
+  if (owners.size > 1 && m.confidence === "number") return m;
+  if (owners.size > 1) return { ...m, sure: false, reason: "شماره یا پلاک نامه به چند مشتری در CRM می‌خورد — یک نفر باید انتخاب کند." };
+  return m;
+}

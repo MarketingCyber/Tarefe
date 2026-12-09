@@ -10,3 +10,13 @@ export const bulk: { running: boolean; total: number; done: number; by: string; 
   error: null,
   finishedAt: null,
 };
+
+/** Claude reading uploaded letters in the background (ai.ts): a queue, a few at a time; shown on the inbox page. */
+export const aiQueue: { ids: string[]; running: number; total: number; done: number; failed: number; lastError: string | null } = {
+  ids: [],
+  running: 0,
+  total: 0,
+  done: 0,
+  failed: 0,
+  lastError: null,
+};

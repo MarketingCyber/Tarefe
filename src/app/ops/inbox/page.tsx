@@ -7,11 +7,12 @@ import { canAccessPipeline } from "@/lib/permissions";
 import { writeMode } from "@/lib/dynamics/write";
 import { contractsOf } from "@/lib/crm/doc-inbox/match";
 import { isPolicy } from "@/lib/crm/doc-inbox/summary";
-import { bulk } from "@/lib/crm/doc-inbox/bulk-state";
+import { aiQueue, bulk } from "@/lib/crm/doc-inbox/bulk-state";
+import { aiEnabled } from "@/lib/crm/doc-inbox/ai";
 import { archiveInbox, commentInbox, parkInbox, referInbox, restoreInbox, setInboxVisible } from "@/lib/crm/doc-inbox/actions";
 import { InboxUpload } from "@/components/crm/inbox/InboxUpload";
 import { InboxAssign } from "@/components/crm/inbox/InboxAssign";
-import { InboxFileAllSure, InboxRevert } from "@/components/crm/inbox/InboxRevert";
+import { InboxAiReread, InboxFileAllSure, InboxRevert } from "@/components/crm/inbox/InboxRevert";
 import { FilterChip } from "@/components/crm/customer/OldCrmParts";
 import { Badge, type BadgeTone } from "@/components/shared/Badge";
 import { getOpsI18n } from "@/lib/ops-i18n/server";
@@ -90,12 +91,24 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         <FilterChip href="/ops/inbox?tab=archived" active={tab === "archived"}>
           {t("بایگانی ({n})", { n: fa(count("ARCHIVED")) })}
         </FilterChip>
-        {tab === "pending" && (
-          <span className="ms-auto">
-            <InboxFileAllSure count={sure} />
+        {(tab === "pending" || tab === "unassigned") && (
+          <span className="ms-auto flex flex-wrap items-center gap-2">
+            {aiEnabled() && !aiQueue.running && <InboxAiReread count={count("PENDING") + count("UNASSIGNED")} />}
+            {tab === "pending" && <InboxFileAllSure count={sure} />}
           </span>
         )}
       </div>
+
+      {aiQueue.running > 0 && (
+        <p className="mt-4 rounded-xl border border-purple-200 bg-tint px-4 py-2.5 text-sm text-purple-900">
+          {t("هوش مصنوعی در حال خواندن نامه‌هاست: {done} از {total} — صفحه را تازه کنید. تا تمام نشده، ثبت نکنید.", { done: fa(aiQueue.done), total: fa(aiQueue.total) })}
+        </p>
+      )}
+      {aiQueue.running === 0 && aiQueue.failed > 0 && (
+        <p className="mt-4 rounded-xl border border-danger/30 px-4 py-2.5 text-sm text-danger">
+          {t("{n} نامه با هوش مصنوعی خوانده نشد ({why}) — خلاصه آن‌ها از روی متن ساخته شده؛ قبل از ثبت بررسی کنید.", { n: fa(aiQueue.failed), why: aiQueue.lastError ?? "" })}
+        </p>
+      )}
 
       {bulk.running ? (
         <p className="mt-4 rounded-xl border border-purple-200 bg-tint px-4 py-2.5 text-sm text-purple-900">

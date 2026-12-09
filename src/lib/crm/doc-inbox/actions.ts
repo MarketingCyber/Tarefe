@@ -3,14 +3,15 @@
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { bulk } from "@/lib/crm/doc-inbox/bulk-state";
+import { aiQueue, bulk } from "@/lib/crm/doc-inbox/bulk-state";
+import { aiEnabled, aiFollowUp, aiSummary, readWithAi } from "@/lib/crm/doc-inbox/ai";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import { canAccessPipeline } from "@/lib/permissions";
 import { ALLOWED_MIME_TYPES, MAX_UPLOAD_BYTES, readUploadedFile, saveUploadedFile } from "@/lib/document-storage";
 import { pdfText, readLetter } from "@/lib/crm/doc-inbox/read";
-import { contractsOf, matchLetter } from "@/lib/crm/doc-inbox/match";
+import { contractsOf, matchAi, matchLetter } from "@/lib/crm/doc-inbox/match";
 import { applyContractChanges, cancelInboxTask, clearContractNumber, createInboxTask, fileInboxNote, INBOX_MARK, revertContractChanges, type ContractChange, INBOX_NOTE_PREFIX, revertInboxNote, WriteRefused } from "@/lib/dynamics/write";
 import { isImportant, isOutgoing, isPolicy, letterDates, summarize } from "@/lib/crm/doc-inbox/summary";
 import { CrmError } from "@/lib/dynamics/client";
@@ -55,6 +56,7 @@ export async function uploadToInbox(_prev: InboxResult, formData: FormData): Pro
   if (!files.length) return { ok: false, message: t("فایلی انتخاب نشده.") };
   if (files.length > 100) return { ok: false, message: t("حداکثر ۱۰۰ فایل در هر بار.") };
   let matched = 0, unassigned = 0, duplicates = 0, refused = 0;
+  const fresh: string[] = [];
   for (const file of files) {
     if (!ALLOWED_MIME_TYPES.includes(file.type) || file.size > MAX_UPLOAD_BYTES) {
       refused++;
@@ -93,12 +95,13 @@ export async function uploadToInbox(_prev: InboxResult, formData: FormData): Pro
       continue;
     }
     if (!text.trim()) {
-      await prisma.inboxDocument.create({ data: { ...base, status: "UNASSIGNED", confidence: "none", reason: "متن این فایل خوانده نشد (عکس یا اسکن) — یک نفر باید صاحبش را انتخاب کند." } });
+      const row = await prisma.inboxDocument.create({ data: { ...base, status: "UNASSIGNED", confidence: "none", reason: aiEnabled() ? AI_WAIT : "متن این فایل خوانده نشد (عکس یا اسکن) — یک نفر باید صاحبش را انتخاب کند." } });
+      fresh.push(row.id);
       unassigned++;
       continue;
     }
     const m = await matchLetter(reading);
-    await prisma.inboxDocument.create({
+    const row = await prisma.inboxDocument.create({
       data: {
         ...base,
         status: m.customer && m.sure ? "PENDING" : "UNASSIGNED",
@@ -110,11 +113,14 @@ export async function uploadToInbox(_prev: InboxResult, formData: FormData): Pro
         confidence: m.confidence,
         reason: m.reason,
         candidates: m.candidates,
+        ...(aiEnabled() ? { reason: AI_WAIT } : {}),
       },
     });
+    fresh.push(row.id);
     if (m.customer && m.sure) matched++;
     else unassigned++;
   }
+  if (aiEnabled() && fresh.length) queueAi(fresh);
   revalidatePath(PATH);
   return {
     ok: true,
@@ -127,6 +133,97 @@ export async function uploadToInbox(_prev: InboxResult, formData: FormData): Pro
       r: refused ? t("، {n} رد شد (فقط PDF یا عکس تا ۱۵ مگابایت)", { n: refused }) : "",
     }),
   };
+}
+
+// ---- Reading with Claude (owner 2026-12-09) ----------------------------------------------------------------------
+
+const AI_WAIT = "هوش مصنوعی در حال خواندن این نامه است…";
+const AI_PARALLEL = 3;
+
+/** Queues letters for Claude; runs after the response, a few at a time, so a 100-file upload doesn't hit the proxy limit. */
+function queueAi(ids: string[]) {
+  aiQueue.ids.push(...ids);
+  if (!aiQueue.running) Object.assign(aiQueue, { total: aiQueue.ids.length, done: 0, failed: 0, lastError: null });
+  else aiQueue.total += ids.length;
+  after(async () => {
+    const worker = async () => {
+      aiQueue.running++;
+      try {
+        for (let id = aiQueue.ids.shift(); id; id = aiQueue.ids.shift()) {
+          try {
+            await aiRead(id);
+          } catch (e) {
+            aiQueue.failed++;
+            aiQueue.lastError = e instanceof Error ? e.message.slice(0, 200) : String(e);
+            await prisma.inboxDocument.update({ where: { id }, data: { reason: "خواندن با هوش مصنوعی نشد — خلاصه از روی متن ساخته شده؛ قبل از ثبت بررسی کنید." } }).catch(() => {});
+          }
+          aiQueue.done++;
+        }
+      } finally {
+        aiQueue.running--;
+      }
+    };
+    const n = Math.max(0, Math.min(AI_PARALLEL - aiQueue.running, aiQueue.ids.length));
+    await Promise.all(Array.from({ length: n }, worker));
+  });
+}
+
+/**
+ * One letter: Claude reads the file (summary, kind, action, numbers, plates, name); our own requests to insurers are set
+ * aside (team rule 2026-12-07: not in the CRM); the rest is matched to the CRM from what Claude found.
+ */
+async function aiRead(id: string) {
+  const doc = await prisma.inboxDocument.findUnique({ where: { id } });
+  if (!doc || doc.status === "FILED" || doc.status === "ARCHIVED") return;
+  const ai = await readWithAi(await readUploadedFile(doc.storagePath), doc.mime);
+  const read = {
+    summary: aiSummary(ai),
+    docType: ai.docType,
+    insurer: ai.insurer,
+    docDate: ai.docDate,
+    numbers: [...ai.contractNumbers.map((n) => `Vertragsnummer: ${n}`), ...ai.plates.map((p) => `Kennzeichen: ${p}`)].slice(0, 10),
+    outgoing: ai.ourOwn,
+    followUp: aiFollowUp(ai),
+  };
+  const cur = await prisma.inboxDocument.findUnique({ where: { id }, select: { status: true } });
+  if (cur?.status === "FILED" || cur?.status === "ARCHIVED") return; // filed by hand meanwhile
+  if (ai.ourOwn) {
+    await prisma.inboxDocument.update({ where: { id }, data: { ...read, status: "ARCHIVED", reason: null, comment: "نامه خودمان (Tarefe / Fonds Finanz) به بیمه — طبق قانون تیم در CRM ثبت نمی‌شود." } });
+    return;
+  }
+  const text = doc.text?.trim() ? doc.text : [ai.customerName, ai.postcode, ...ai.contractNumbers, ...ai.plates].filter(Boolean).join("\n");
+  const reading = { ...readLetter(text), addressee: ai.customerName, plz: ai.postcode, insurer: ai.insurer };
+  const m = await matchAi(ai, text, reading);
+  await prisma.inboxDocument.update({
+    where: { id },
+    data: {
+      ...read,
+      status: m.customer && m.sure ? "PENDING" : "UNASSIGNED",
+      customerCrmId: m.customer?.id ?? null,
+      customerName: m.customer?.name ?? null,
+      contractCrmId: m.contract?.id ?? null,
+      contractName: m.contract?.name ?? null,
+      contractNumber: m.contract?.number ?? null,
+      confidence: m.confidence,
+      reason: m.reason,
+      candidates: m.candidates,
+    },
+  });
+}
+
+/** «خواندن دوباره با هوش مصنوعی»: every letter still waiting (with or without a suggestion). */
+export async function aiReadWaiting(): Promise<InboxResult> {
+  const { t } = await getOpsI18n();
+  const me = await staff();
+  if (!me) return { ok: false, message: t("دسترسی ندارید.") };
+  if (!aiEnabled()) return { ok: false, message: t("کلید هوش مصنوعی روی سرور تنظیم نشده.") };
+  if (aiQueue.running) return { ok: false, message: t("هوش مصنوعی در حال خواندن است ({done} از {total}).", { done: aiQueue.done, total: aiQueue.total }) };
+  const docs = await prisma.inboxDocument.findMany({ where: { status: { in: ["PENDING", "UNASSIGNED"] } }, select: { id: true }, orderBy: { createdAt: "asc" } });
+  if (!docs.length) return { ok: true, message: t("نامه‌ای در انتظار نیست.") };
+  await prisma.inboxDocument.updateMany({ where: { id: { in: docs.map((d) => d.id) } }, data: { reason: AI_WAIT } });
+  queueAi(docs.map((d) => d.id));
+  revalidatePath(PATH);
+  return { ok: true, message: t("{n} نامه در پس‌زمینه با هوش مصنوعی خوانده می‌شود؛ پیشرفت بالای همین صفحه دیده می‌شود.", { n: docs.length }) };
 }
 
 // ---- Choosing and filing -------------------------------------------------------------------------------------------

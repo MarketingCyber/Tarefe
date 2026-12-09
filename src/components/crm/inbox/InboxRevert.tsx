@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { revertInbox, fileAllSure, type InboxResult } from "@/lib/crm/doc-inbox/actions";
+import { revertInbox, fileAllSure, aiReadWaiting, type InboxResult } from "@/lib/crm/doc-inbox/actions";
 import { useOpsI18n } from "@/lib/ops-i18n/client";
 
 /** «برگرداندن» of a filing — asks first, then removes the inbox's note from the old CRM. */
@@ -40,6 +40,27 @@ export function InboxFileAllSure({ count }: { count: number }) {
     >
       <button type="submit" disabled={pending} className="press rounded-full bg-purple-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-purple-900 disabled:opacity-50">
         {pending ? t("در حال ثبت…") : t("ثبت همه مطمئن‌ها ({n})", { n: count.toLocaleString(intl) })}
+      </button>
+      {state && <span className={`text-xs ${state.ok ? "text-success" : "text-danger"}`}>{state.message}</span>}
+    </form>
+  );
+}
+
+/** «خواندن دوباره با هوش مصنوعی» — Claude reads every waiting letter again (summary, kind, customer), after a confirm. */
+export function InboxAiReread({ count }: { count: number }) {
+  const { t, intl } = useOpsI18n();
+  const [state, action, pending] = useActionState<InboxResult, FormData>(async () => aiReadWaiting(), null);
+  if (!count) return null;
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => {
+        if (!confirm(t("{n} نامه در انتظار دوباره با هوش مصنوعی خوانده شوند؟ خلاصه و پیشنهاد مشتری از نو ساخته می‌شود.", { n: count.toLocaleString(intl) }))) e.preventDefault();
+      }}
+      className="flex flex-wrap items-center gap-2"
+    >
+      <button type="submit" disabled={pending} className="press rounded-full border border-purple-600 px-4 py-1.5 text-xs font-semibold text-purple-600 hover:bg-tint disabled:opacity-50">
+        {pending ? t("در حال شروع…") : t("خواندن دوباره با هوش مصنوعی ({n})", { n: count.toLocaleString(intl) })}
       </button>
       {state && <span className={`text-xs ${state.ok ? "text-success" : "text-danger"}`}>{state.message}</span>}
     </form>
