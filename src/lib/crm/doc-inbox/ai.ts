@@ -12,7 +12,8 @@ import { z } from "zod";
  * Needs ANTHROPIC_API_KEY; without it the inbox keeps the rule-based reading.
  */
 export const aiEnabled = () => !!process.env.ANTHROPIC_API_KEY;
-const MODEL = process.env.INBOX_AI_MODEL || "claude-opus-5-5";
+// Haiku 5.5 (owner 2026-12-09: under 0.5 cent a letter; measured ~0.2 cent, same numbers / plates / names as Opus on 26 letters).
+const MODEL = process.env.INBOX_AI_MODEL || "claude-haiku-5-5";
 
 const KIND = z.enum(["B", "R", "P", "N", "M", "K", "Q", "C", "S", "I", "O"]);
 const Letter = z.object({
@@ -75,7 +76,7 @@ Fields:
 - customerName: the policyholder / addressee (person or company), without Herr/Frau. Not Tarefe's staff, not the insurer.
 - postcode: the addressee's German postcode.
 Write all Persian text in clear, plain Persian; keep German terms that operators use (SF, Nachtrag, eVB, Kennzeichen) in Latin script.
-Never invent facts that are not in the letter.`;
+Never invent facts that are not in the letter. Keep facts and action short. Never copy bank details (IBAN, account, mandate reference, BIC) into the text.`;
 
 let client: Anthropic | null = null;
 
