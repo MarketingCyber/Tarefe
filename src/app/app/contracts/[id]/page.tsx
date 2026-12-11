@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { MixedLine } from "@/components/shared/MixedText";
 import { refreshCustomerForRequest } from "@/lib/crm/customer-link";
 import Link from "next/link";
 import { ArrowRight, FileText, Headset } from "@phosphor-icons/react/dist/ssr";
@@ -89,7 +90,7 @@ export default async function ContractDetailPage({ params }: { params: Promise<{
               <li key={doc.id} className="flex items-center justify-between gap-4 rounded-lg border border-border p-3 text-sm">
                 <div className="min-w-0">
                   <span dir="auto" className="block break-words text-body">{doc.title}</span>
-                  {doc.summary && <span dir="auto" className="mt-1 line-clamp-2 block text-xs leading-relaxed text-secondary">{doc.summary}</span>}
+                  {doc.summary && <span dir="auto" className="mt-1 line-clamp-2 block text-xs leading-relaxed text-secondary"><MixedLine text={doc.summary} /></span>}
                 </div>
                 {doc.fileUrl ? (
                   <a href={`/api/documents/${doc.id}`} className="shrink-0 text-xs font-semibold text-purple-600 hover:text-purple-900">

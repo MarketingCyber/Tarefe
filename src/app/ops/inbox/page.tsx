@@ -16,6 +16,7 @@ import { InboxAssign } from "@/components/crm/inbox/InboxAssign";
 import { InboxAiReread, InboxFileAllSure, InboxFileNewPolicies, InboxRevert } from "@/components/crm/inbox/InboxRevert";
 import { FilterChip } from "@/components/crm/customer/OldCrmParts";
 import { Badge, type BadgeTone } from "@/components/shared/Badge";
+import { MixedText } from "@/components/shared/MixedText";
 import { getOpsI18n } from "@/lib/ops-i18n/server";
 import { newPolicyIds } from "@/lib/crm/doc-inbox/new-policies";
 import type { InboxDocument } from "@prisma/client";
@@ -192,9 +193,7 @@ async function DocFacts({ d }: { d: InboxDocument }) {
       {d.summary && (
         <div className="mt-3 rounded-xl border border-border bg-tint/50 px-3 py-2">
           <p className="text-xs font-semibold text-secondary">{t("خلاصه نامه")}</p>
-          <p className="mt-0.5 whitespace-pre-line text-sm leading-relaxed text-body">
-            <bdi>{d.summary}</bdi>
-          </p>
+          <MixedText text={d.summary} className="mt-0.5 space-y-0.5 text-sm leading-relaxed text-body" />
         </div>
       )}
       {d.outgoing && <p className="mt-2 inline-block rounded-full bg-tint px-2 py-0.5 text-xs font-medium text-secondary">{t("ایمیل / نامه خود تعرفه (خروجی)")}</p>}

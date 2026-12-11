@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { MixedLine } from "@/components/shared/MixedText";
 import { refreshCustomerForRequest } from "@/lib/crm/customer-link";
 import { Folder, DownloadSimple } from "@phosphor-icons/react/dist/ssr";
 import { auth } from "@/lib/auth";
@@ -44,7 +45,7 @@ export default async function DocumentsPage() {
               <div className="min-w-0">
                 {/* Titles and summaries from the old CRM are often German file names — laid out in their own direction. */}
                 <p dir="auto" className="break-words text-sm font-semibold text-purple-900">{doc.title}</p>
-                {doc.summary && <p dir="auto" className="mt-1 line-clamp-3 max-w-[70ch] text-xs leading-relaxed text-body">{doc.summary}</p>}
+                {doc.summary && <p dir="auto" className="mt-1 line-clamp-3 max-w-[70ch] text-xs leading-relaxed text-body"><MixedLine text={doc.summary} /></p>}
                 <p className="text-xs text-secondary">
                   {TYPE_LABEL[doc.type] ?? doc.type}
                   {doc.contract && ` · ${doc.contract.provider} ${doc.contract.productName}`} · {doc.uploadedAt.toLocaleDateString("fa-IR", { calendar: "gregory" })}
