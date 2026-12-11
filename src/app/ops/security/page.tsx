@@ -9,6 +9,7 @@ import { rateLimit, getClientIpFromHeaders } from "@/lib/rate-limit";
 import { trackServer } from "@/lib/analytics-server";
 import { EVENT } from "@/lib/analytics";
 import { Button } from "@/components/shared/Button";
+import { describeAgent } from "@/lib/sign-in-log";
 
 import { getOpsI18n } from "@/lib/ops-i18n/server";
 const ERROR_LABEL: Record<string, string> = {
@@ -169,6 +170,43 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
           </>
         )}
       </div>
+
+      <SignInLog userId={user.id} admin={user.role === "ADMIN"} />
+    </div>
+  );
+}
+
+/** Recent staff sign-ins: own for everyone; all staff for admins. New devices are marked (they also got an e-mail). */
+async function SignInLog({ userId, admin }: { userId: string; admin: boolean }) {
+  const { t } = await getOpsI18n();
+  const events = await prisma.signInEvent.findMany({
+    where: admin ? {} : { userId },
+    orderBy: { createdAt: "desc" },
+    take: admin ? 40 : 15,
+  });
+  const names = admin
+    ? new Map((await prisma.user.findMany({ where: { id: { in: [...new Set(events.map((e) => e.userId))] } }, select: { id: true, name: true, email: true } })).map((u) => [u.id, u.name || u.email]))
+    : null;
+  return (
+    <div className="mt-6 rounded-2xl border border-border bg-white p-6">
+      <h2 className="text-sm font-bold text-purple-900">{admin ? t("ورودهای اخیر کارکنان") : t("ورودهای اخیر تو")}</h2>
+      <p className="mt-1 text-xs text-secondary">{t("هر ورود دو مرحله دارد. ورود از دستگاه تازه با ایمیل خبر داده می‌شود؛ اگر ورودی را نمی‌شناسی، فوراً رمز را عوض کن.")}</p>
+      {events.length === 0 ? (
+        <p className="mt-3 text-xs text-secondary">{t("هنوز ورودی ثبت نشده.")}</p>
+      ) : (
+        <ul className="mt-3 divide-y divide-border text-xs">
+          {events.map((e) => (
+            <li key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+              {names && <span className="font-semibold text-purple-900">{names.get(e.userId)}</span>}
+              <span className="font-latin text-body" dir="ltr">{e.createdAt.toLocaleString("de-DE", { timeZone: "Europe/Berlin" })}</span>
+              <span className="font-latin text-secondary" dir="ltr">{describeAgent(e.userAgent)}</span>
+              <span className="font-latin text-secondary" dir="ltr">{e.ip}</span>
+              <span className="text-secondary">{e.method === "totp" ? t("اپ Authenticator") : t("کد ایمیلی")}</span>
+              {e.newDevice && <span className="rounded-full bg-warning-bg px-2 py-0.5 font-semibold text-warning">{t("دستگاه تازه")}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

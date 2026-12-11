@@ -1277,3 +1277,21 @@ model LeadLink {
   @@index([mainLeadId])
   @@map("lead_links")
 }
+
+// Staff sign-ins (security plan, 2026-12-11): shown on /ops/security; a sign-in from a browser/device not seen before
+// for that person sends them an e-mail alert. deviceKey = hash of the browser's user-agent (IPs change too often in
+// Iran to be useful as identity).
+model SignInEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  method    String // "totp" | "email_code"
+  ip        String?
+  userAgent String?
+  deviceKey String
+  newDevice Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, deviceKey])
+  @@map("sign_in_events")
+}

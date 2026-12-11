@@ -10,6 +10,7 @@ import { cookies } from "next/headers";
 import { REFERRAL_COOKIE, cleanReferralCode } from "./referral-code";
 import { checkEmailCode, issueEmailCode } from "./email-code";
 import { isLocale } from "./app-api";
+import { recordStaffSignIn } from "./sign-in-log";
 
 /**
  * Single source of truth for whether Google sign-in is actually usable —
@@ -161,6 +162,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!user.emailVerifiedAt && !(user.mfaEnabled && user.mfaSecret)) {
           await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
         }
+        if (staff) await recordStaffSignIn(user, user.mfaEnabled && user.mfaSecret ? "totp" : "email_code", request);
 
         return { id: user.id, email: user.email, name: user.name, role: user.role };
       },
