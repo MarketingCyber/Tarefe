@@ -50,6 +50,9 @@ export async function createStaffAccount(formData: FormData) {
   if (!ASSIGNABLE_STAFF_ROLES.includes(role as UserRole)) return;
 
   const existing = await findUserByEmail(email);
+  // A customer account with this e-mail (e.g. a colleague who once signed up on the site, 2026-12-11): offer to turn
+  // that account into staff instead of a dead end. Only the account's id and the wanted role go into the address.
+  if (existing?.role === "CUSTOMER") redirect(`/ops/team?teamError=customer_exists&existing=${existing.id}&role=${role}`);
   if (existing) redirect("/ops/team?teamError=email_taken");
 
   const passwordHash = await bcrypt.hash(password, 10);
@@ -112,4 +115,23 @@ export async function resetStaffPassword(formData: FormData): Promise<void> {
   const passwordHash = await bcrypt.hash(newPassword, 10);
   await prisma.user.update({ where: { id: userId }, data: { passwordHash } });
   revalidatePath("/ops/team");
+}
+
+/**
+ * Turns an existing CUSTOMER account into a staff account (2026-12-11, owner: «I need a flow for these situations»).
+ * The person keeps their login and password and their own contracts / documents stay linked; only the role changes.
+ * ADMIN only, only from CUSTOMER, logged.
+ */
+export async function promoteCustomerToStaff(formData: FormData) {
+  const admin = await requireAdmin();
+  if (!admin) return;
+  const userId = String(formData.get("userId") ?? "");
+  const role = String(formData.get("role") ?? "") as UserRole;
+  if (!ASSIGNABLE_STAFF_ROLES.includes(role)) return;
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, email: true } });
+  if (!user || user.role !== "CUSTOMER") redirect("/ops/team?teamError=not_customer");
+  await prisma.user.update({ where: { id: userId }, data: { role, active: true } });
+  await prisma.activityLog.create({ data: { actorId: admin.id, entityType: "user", entityId: userId, action: "promoted_to_staff", note: `Customer account ${user.email} → ${role} by ${admin.name ?? admin.id}` } });
+  revalidatePath("/ops/team");
+  redirect("/ops/team?teamDone=promoted");
 }

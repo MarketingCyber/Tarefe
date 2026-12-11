@@ -8,13 +8,14 @@ import { Badge } from "@/components/shared/Badge";
 import { ConfirmDeleteForm } from "@/components/shared/ConfirmDeleteForm";
 import { AdminResetPasswordForm } from "@/components/crm/AdminResetPasswordForm";
 import { ROLE_FA } from "@/lib/status-labels";
-import { createStaffAccount, changeRole, setAccessActive, resetStaffMfa } from "@/lib/team-actions";
+import { createStaffAccount, changeRole, setAccessActive, resetStaffMfa, promoteCustomerToStaff } from "@/lib/team-actions";
 
 import { getOpsI18n } from "@/lib/ops-i18n/server";
 const TEAM_ERROR_LABEL: Record<string, string> = {
   too_short: "رمز عبور باید حداقل ۸ کاراکتر باشد.",
   mismatch: "رمز عبور و تکرار آن یکسان نیستند.",
   email_taken: "این ایمیل قبلاً ثبت شده.",
+  not_customer: "این حساب دیگر حساب مشتری نیست؛ فهرست را ببینید.",
 };
 
 /**
@@ -33,6 +34,16 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
 
   const sp = await searchParams;
   const teamError = typeof sp.teamError === "string" ? sp.teamError : undefined;
+  const teamDone = sp.teamDone === "promoted";
+  // «این ایمیل حساب مشتری دارد»: the existing customer account, offered to be turned into staff (2026-12-11).
+  const wantedRole = typeof sp.role === "string" && sp.role in ROLE_FA && sp.role !== "CUSTOMER" ? sp.role : "ADVISOR";
+  const customer =
+    teamError === "customer_exists" && typeof sp.existing === "string"
+      ? await prisma.user.findFirst({
+          where: { id: sp.existing, role: "CUSTOMER" },
+          select: { id: true, name: true, email: true, createdAt: true, _count: { select: { contracts: true, documents: true } } },
+        })
+      : null;
   const staff = await prisma.user.findMany({
     where: { role: { in: ["ADVISOR", "ADMIN", "LEAD_MANAGER", "CONTENT_EDITOR", "ANALYST", "MARKETER"] } },
     orderBy: { createdAt: "asc" },
@@ -56,7 +67,40 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
       <h1 className="text-2xl font-bold text-purple-900">{t("کارکنان")}</h1>
       <p className="mt-1 text-sm text-secondary">{t("دسترسی مشاوران و ادمین‌ها را از همین‌جا مدیریت کن — دادن دسترسی، گرفتن دسترسی، تغییر نقش، ریست رمز عبور یا احراز هویت دومرحله‌ای.")}</p>
 
-      {teamError && (
+      {teamDone && (
+        <p role="status" className="mt-4 rounded-lg bg-success-bg px-3 py-2 text-xs font-medium text-success">
+          {t("حساب به کارکنان اضافه شد. با همان ایمیل و رمز عبور خودش وارد می‌شود.")}
+        </p>
+      )}
+
+      {customer && (
+        <div role="alert" className="mt-4 rounded-xl border border-warning bg-warning-bg p-4 text-sm">
+          <p className="font-bold text-purple-900">{t("این ایمیل یک حساب مشتری دارد")}</p>
+          <p className="mt-1 text-body">
+            <span className="font-medium">{customer.name}</span> · <span className="font-latin">{customer.email}</span> ·{" "}
+            {t("ساخته‌شده {date}", { date: customer.createdAt.toLocaleDateString(intl, { calendar: "gregory" }) })} ·{" "}
+            {t("{c} قرارداد، {d} مدرک", { c: customer._count.contracts.toLocaleString(intl), d: customer._count.documents.toLocaleString(intl) })}
+          </p>
+          <p className="mt-2 text-xs text-secondary">
+            {t("اگر این حساب همکار شماست، همین حساب را به کارکنان تبدیل کنید: با همان ایمیل و رمز عبور خودش وارد می‌شود، قراردادها و مدارک خودش سر جایش می‌ماند و به پنل عملیات هم دسترسی پیدا می‌کند. اگر مال یک مشتری است، این کار را نکنید.")}
+          </p>
+          <form action={promoteCustomerToStaff} className="mt-3 flex flex-wrap items-center gap-2">
+            <input type="hidden" name="userId" value={customer.id} />
+            <select name="role" defaultValue={wantedRole} aria-label={t("نقش")} className="rounded-lg border border-border-strong bg-white px-3 py-2 text-sm text-purple-900">
+              {["ADVISOR", "LEAD_MANAGER", "CONTENT_EDITOR", "ANALYST", "MARKETER", "ADMIN"].map((r) => (
+                <option key={r} value={r}>
+                  {t(ROLE_FA[r])}
+                </option>
+              ))}
+            </select>
+            <button type="submit" className="press rounded-full bg-purple-600 px-4 py-2 text-xs font-semibold text-white hover:bg-purple-900">
+              {t("تبدیل این حساب به کارکنان")}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {teamError && !customer && (
         <p role="alert" className="mt-4 rounded-lg bg-danger-bg px-3 py-2 text-xs font-medium text-danger">
           {TEAM_ERROR_LABEL[teamError] ? t(TEAM_ERROR_LABEL[teamError]) : t("مشکلی پیش آمد.")}
         </p>
