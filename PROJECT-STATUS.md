@@ -129,6 +129,9 @@ claims, changes) for them.
   - **E-mail proof:** `User.emailVerifiedAt` records it (code, Google or the app's code). A password set before the
     address was proven is dropped when the owner proves it.
   - **Lead forms have no code** (owner).
+  - **Sign-in log + new-device alert** (`sign_in_events`): every staff sign-in is recorded (time, browser, IP, app or
+    e-mail code) and listed on `/ops/security` (own sign-ins; admins see all staff). A sign-in from a browser not seen
+    before for that person e-mails them a warning. An admin can reset a person's authenticator on `/ops/team`.
   - Codes live in `app_login_codes` with a `purpose` (`app` / `web` / `staff`), are hashed, valid 10 minutes,
     5 tries, at most 3 per 10 minutes.
 - **Customer data linking (fixed 2026-12-11):** a website account links to an old-CRM customer **only when its e-mail
@@ -706,3 +709,4 @@ then switch `APP_ENABLED` on in production (owner's OK) and publish.
 | 2026-12-11 | **Inbox fills an empty «شماره قرارداد» from every kind of letter (owner)** — before, only policies wrote the letter's Versicherungsschein- / Vertragsnummer into an empty contract number; now any letter filed on a contract does (bills, acceptance letters, questions), shown on the card as a ticked change and undone with «برگرداندن». Police downloaded and dates stay policy-only. Back-fill done the same day with the owner's OK: 5 already-filed letters' numbers written into their empty contracts in Dynamics (R+V Nissan Micra, VHV Toyota Aygo, VHV Golf, AXA Ford Focus, AXA Suzuki Alto; read back after writing) and recorded on the letters (numberSet / crmChanges), so «برگرداندن» clears them too; ERGO Tesla Y and Concordia Zahnzusatz skipped (two numbers on the letter, owner to choose) | yes, 2026-12-11 |
 | 2026-12-11 | **App: new home (option 2 + coloured services), Services tab + 31 service pages, fa / de / ru, owner's bug list** — keyboard on sign-in, notifications toggle, privacy screen, upload hardening, service → chat with topic, Home tab in the middle (app commit `2a38324`) | no (needs a new app build) |
 | 2026-12-11 | Security: CRM data only after a proven e-mail (no phone auto-link); staff two-step sign-in always (app or e-mailed code), 12-hour staff sessions; customers sign up / in by e-mail code, password sign-up retired; app: versionCode 26 test APK, app commits 140ff9f–fe2ed3f (greeting, contract card, back buttons, first-visit home, header fix) | security: yes (see §4); app: build only |
+| 2026-12-11 | Staff sign-in log on /ops/security (admins see all staff) and an e-mail alert on a new device | yes, 2026-12-11 |
