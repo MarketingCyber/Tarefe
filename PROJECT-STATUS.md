@@ -118,7 +118,24 @@ claims, changes) for them.
   cookie policy.
 - Cookie notice (owner's design): neutral notice with "تنظیمات کوکی" + ×; settings dialog with necessary /
   analytics / ads switches that really work; tracking is on by default (owner's decision, §14).
-- Security: CSP and security headers, per-IP rate limiting, staff MFA (TOTP).
+- Security: CSP and security headers, per-IP and per-account sign-in rate limits.
+- **Sign-in security (2026-12-11, owner):**
+  - **Staff:** every CRM sign-in needs two steps, always. Step two is the authenticator app if set up on
+    `/ops/security`, otherwise a 6-digit code e-mailed to them. A staff session lasts **12 hours** (one working day);
+    sessions from before the change were ended.
+  - **Customers on the website** sign up and sign in with an e-mail + 6-digit code (`/api/login-code` + the
+    `email-code` provider). This is also the way back in without a password ("forgot password"). Google stays.
+    Password sign-up was retired (`/api/register` answers 410).
+  - **E-mail proof:** `User.emailVerifiedAt` records it (code, Google or the app's code). A password set before the
+    address was proven is dropped when the owner proves it.
+  - **Lead forms have no code** (owner).
+  - Codes live in `app_login_codes` with a `purpose` (`app` / `web` / `staff`), are hashed, valid 10 minutes,
+    5 tries, at most 3 per 10 minutes.
+- **Customer data linking (fixed 2026-12-11):** a website account links to an old-CRM customer **only when its e-mail
+  is proven**. Before, anyone could register with a customer's e-mail, or type their phone on the profile, and see
+  that customer's contracts and documents. Phone numbers no longer link automatically (staff link by hand on
+  Customer 360). Live check that day: no customer account had been linked; the only linked account is staff (Elham
+  Mohammadi, kept as the owner asked).
 - `/m` serves the new app's home-screen web build (when present).
 - Automated end-to-end tests: Playwright suite in `e2e/` (auth, MFA, consultation, qualification, CRM pages,
   tasks, Customer 360, GDPR, CMS, uploads).
@@ -688,3 +705,4 @@ then switch `APP_ENABLED` on in production (owner's OK) and publish.
 | 2026-12-11 | **Mixed Persian / German text readable across the CRM (owner: «check other CRM RTLs»)** — `MixedText` / `MixedLine` now also used for: customer description, ticket description + operator note, lead description, ticket and conversation messages (staff and portal), QC notes, old-CRM record field values, long field values on the Dynamics-style forms, and the activity timeline notes (links / file buttons kept). Each line takes its own direction; numbers, dates, plates and amounts stay left-to-right. Dates like «از 01.11.2026 تا 30.11.2027» are correct in Persian order (the first date sits on the right) | yes, 2026-12-11 |
 | 2026-12-11 | **Inbox fills an empty «شماره قرارداد» from every kind of letter (owner)** — before, only policies wrote the letter's Versicherungsschein- / Vertragsnummer into an empty contract number; now any letter filed on a contract does (bills, acceptance letters, questions), shown on the card as a ticked change and undone with «برگرداندن». Police downloaded and dates stay policy-only. Back-fill done the same day with the owner's OK: 5 already-filed letters' numbers written into their empty contracts in Dynamics (R+V Nissan Micra, VHV Toyota Aygo, VHV Golf, AXA Ford Focus, AXA Suzuki Alto; read back after writing) and recorded on the letters (numberSet / crmChanges), so «برگرداندن» clears them too; ERGO Tesla Y and Concordia Zahnzusatz skipped (two numbers on the letter, owner to choose) | yes, 2026-12-11 |
 | 2026-12-11 | **App: new home (option 2 + coloured services), Services tab + 31 service pages, fa / de / ru, owner's bug list** — keyboard on sign-in, notifications toggle, privacy screen, upload hardening, service → chat with topic, Home tab in the middle (app commit `2a38324`) | no (needs a new app build) |
+| 2026-12-11 | Security: CRM data only after a proven e-mail (no phone auto-link); staff two-step sign-in always (app or e-mailed code), 12-hour staff sessions; customers sign up / in by e-mail code, password sign-up retired; app: versionCode 26 test APK, app commits 140ff9f–fe2ed3f (greeting, contract card, back buttons, first-visit home, header fix) | security: yes (see §4); app: build only |
