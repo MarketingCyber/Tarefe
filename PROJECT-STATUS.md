@@ -341,10 +341,29 @@ BayatSoft notifications, WhatsApp, …). Maps in `docs/crm-redesign/`.
 
 ## 9. Mobile app — built, not published
 
-- Expo SDK 58 / React Native 0.88, expo-router, React Query; Persian right-to-left; brand purple `#5d0089`.
-- Screens: Home (greeting, campaign slider, deadline card, unread, contracts, referral), Contracts (+ contract page),
-  Offers, Documents (+ upload), Support (per-contract conversations, new request), Profile (incl. delete account),
+- Expo SDK 58 / React Native 0.88, expo-router, React Query; brand purple `#5d0089`. **Three languages since
+  2026-12-11 (owner): Persian (right-to-left), German and Russian (left-to-right)** — picker on sign-in and profile,
+  saved on the phone (`tarefe.lang`) and on the account (`PATCH /me locale`, so codes, push and e-mails follow it); the
+  app restarts once when the direction flips (`supportsRTL`, `I18nManager.forceRTL`). Russian uses the system font
+  (Vazirmatn has no Cyrillic).
+- Screens: **Home redesigned 2026-12-11 (owner picked mockup option 2 + option 1's services grid in several colours;
+  mockups: artifact "Tarefe app homepage — 5 options")** — purple top with the promise, active-contract card,
+  nearest-deadline / send-a-letter tile, advisor tile, special-offer banners (built-in dental promo when the server has
+  none), 8 coloured services, why Tarefe, referral. Tabs (owner): Contracts, Services, **Home in the middle**,
+  Documents, Support. **Services tab + a product page per service** (31 services: what it is, benefits, coverage, who
+  it suits, what Tarefe does, FAQ, related services for cross-sell, "you have this", sticky «درباره این خدمت بپرس»);
+  texts copied from the website by `npm run sync-services` (`scripts/sync-services.mts` → `src/data/services.json`).
+  Any service, banner or "ask" opens the chat over the current screen (`chat/[id]`) with the service as topic and the
+  first message written. Contracts (+ contract page), Documents (+ upload), Support (per-contract conversations, new
+  request), Profile (language, notifications, privacy, referral, delete account), **Privacy and my data** screen,
   sign-in with e-mail + 6-digit code.
+- **Owner's bug list fixed 2026-12-11** (app commit `2a38324`, not yet in a build): email field moves above the
+  keyboard (react-native-keyboard-controller, Android too); notifications row toggles on its text, remembers its
+  state, explains a blocked permission; privacy row opens the new screen; languages added; referral link explained
+  (it opens `tarefe.de/referral/<code>` and records who invited them); upload hardened (types read from the file name,
+  HEIC → JPEG, permission refusals explained, distinct network / refused errors, Android modal instead of sheet) — the
+  server never received an app upload, so the failure was on the phone; exact cause still to confirm with the owner;
+  service tap opens a chat about that service.
 - Back end in the website repo: `/api/v1/*` (sign-in codes, JWT + refresh tokens, contracts, conversations,
   documents, devices, banners, referral, me) — **closed test since 2026-11-20** (`APP_ENABLED=true`, `APP_BETA_EMAILS` = the owner's two test addresses; previous settings in `.env.before-app-beta-20261120`).
 - E-mail for sign-in codes: **Zoho SMTP live on the server since 2026-11-17** (`EMAIL_PROVIDER=smtp`, smtp.zoho.eu:465,
@@ -419,7 +438,7 @@ BayatSoft notifications, WhatsApp, …). Maps in `docs/crm-redesign/`.
 | Document inbox «صندوق مدارک» (/ops/inbox) | **live 2026-11-29**; all 346 letters' summaries / letter types corrected by hand 2026-12-07 (the rule-based summaries were often wrong); **AI reading live 2026-12-09** (Claude Haiku 5.5) (Claude reads each file, scans included: Persian summary, kind, exact action, numbers / plates / name → CRM match in code; team rules: bills no task, policies tag + file, own Fonds Finanz letters archived) | then step 2 (CDN duplicate check, extras) |
 | Write-back (close task, add note) | live in **dry** mode | team tries it → owner says go → switch to **on** |
 | Automations test mode | Kündigungsfrist + Vertragsende comparing daily | find Vertragsende's real rule; confirm "Won" contracts are skipped |
-| Mobile app | built, not published | customer identity + real data (§12 steps 2–4), accounts (§13) |
+| Mobile app | built, not published; redesign + bug fixes 2026-12-11 committed, not yet built | new EAS build for the owner's phone → owner tests → store release (needs owner's OK) |
 | Old CDN files (34 GB, public by link) | decision pending | copy behind staff login, later close the public CDN |
 | Customer link + real data in portal / app (plan steps 2–3) | **live** 2026-11-11, documents too; referral codes + voucher-rule check live 2026-11-14 | step 4 (customer actions into Dynamics) |
 
@@ -668,3 +687,4 @@ then switch `APP_ENABLED` on in production (owner's OK) and publish.
 | 2026-12-11 | **Letter summaries readable in any UI language (owner: text alignment wrong in the English inbox)** — new `components/shared/MixedText.tsx`: each line takes its own direction (Persian right-aligned, German left-aligned) and runs of Latin words / numbers / amounts are isolated left-to-right, so «1.917,91 €» no longer shows as «€ 1.917,91» and quotes stay with their word. Used for the inbox summary; `MixedLine` also in the portal / app document previews (contract page, documents page). Checked in a browser test page with the owner's example: Persian lines rtl, German line ltr, € after the amount | yes, 2026-12-11 |
 | 2026-12-11 | **Mixed Persian / German text readable across the CRM (owner: «check other CRM RTLs»)** — `MixedText` / `MixedLine` now also used for: customer description, ticket description + operator note, lead description, ticket and conversation messages (staff and portal), QC notes, old-CRM record field values, long field values on the Dynamics-style forms, and the activity timeline notes (links / file buttons kept). Each line takes its own direction; numbers, dates, plates and amounts stay left-to-right. Dates like «از 01.11.2026 تا 30.11.2027» are correct in Persian order (the first date sits on the right) | yes, 2026-12-11 |
 | 2026-12-11 | **Inbox fills an empty «شماره قرارداد» from every kind of letter (owner)** — before, only policies wrote the letter's Versicherungsschein- / Vertragsnummer into an empty contract number; now any letter filed on a contract does (bills, acceptance letters, questions), shown on the card as a ticked change and undone with «برگرداندن». Police downloaded and dates stay policy-only. Back-fill done the same day with the owner's OK: 5 already-filed letters' numbers written into their empty contracts in Dynamics (R+V Nissan Micra, VHV Toyota Aygo, VHV Golf, AXA Ford Focus, AXA Suzuki Alto; read back after writing) and recorded on the letters (numberSet / crmChanges), so «برگرداندن» clears them too; ERGO Tesla Y and Concordia Zahnzusatz skipped (two numbers on the letter, owner to choose) | yes, 2026-12-11 |
+| 2026-12-11 | **App: new home (option 2 + coloured services), Services tab + 31 service pages, fa / de / ru, owner's bug list** — keyboard on sign-in, notifications toggle, privacy screen, upload hardening, service → chat with topic, Home tab in the middle (app commit `2a38324`) | no (needs a new app build) |
