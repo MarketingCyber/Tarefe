@@ -329,6 +329,9 @@ async function fileOne(
 ) {
   const doc = await prisma.inboxDocument.findUnique({ where: { id } });
   if (!doc || doc.status === "FILED" || doc.status === "ARCHIVED") throw new WriteRefused("این مدرک قابل ثبت نیست.");
+  // Not before the AI has read it (owner 2026-12-11: letters were filed while still being read, on the rule-based
+  // summary). A letter left marked after the queue stopped (restart) can still be filed.
+  if (doc.reason === AI_WAIT && aiQueue.running > 0) throw new WriteRefused("هوش مصنوعی هنوز این نامه را نخوانده؛ چند لحظه صبر کنید.");
   const customerId = choice.customerId ?? doc.customerCrmId;
   if (!customerId) throw new WriteRefused("مشتری انتخاب نشده.");
   const customer = await prisma.crmRecord.findFirst({ where: { entity: "contact", deletedAt: null, crmId: { equals: customerId, mode: "insensitive" } }, select: { crmId: true, data: true } });
@@ -423,6 +426,7 @@ export async function fileAllSure(): Promise<InboxResult> {
   const me = await staff();
   if (!me) return { ok: false, message: t("دسترسی ندارید.") };
   if (bulk.running) return { ok: false, message: t("ثبت دسته‌ای در حال انجام است ({done} از {total}).", { done: bulk.done, total: bulk.total }) };
+  if (aiQueue.running > 0) return { ok: false, message: t("هوش مصنوعی هنوز در حال خواندن نامه‌هاست؛ بعد از تمام شدن، «ثبت همه مطمئن‌ها» را بزنید.") };
   const docs = await prisma.inboxDocument.findMany({ where: { status: "PENDING", confidence: "number" }, select: { id: true }, orderBy: { createdAt: "asc" } });
   if (!docs.length) return { ok: true, message: t("{n} مدرک ثبت شد.", { n: 0 }) };
   Object.assign(bulk, { running: true, total: docs.length, done: 0, by: me.name, error: null, finishedAt: null });

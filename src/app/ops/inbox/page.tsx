@@ -11,6 +11,7 @@ import { aiQueue, bulk } from "@/lib/crm/doc-inbox/bulk-state";
 import { aiEnabled } from "@/lib/crm/doc-inbox/ai";
 import { archiveInbox, commentInbox, parkInbox, referInbox, restoreInbox, setInboxVisible } from "@/lib/crm/doc-inbox/actions";
 import { InboxUpload } from "@/components/crm/inbox/InboxUpload";
+import { InboxLiveRefresh } from "@/components/crm/inbox/InboxLiveRefresh";
 import { InboxAssign } from "@/components/crm/inbox/InboxAssign";
 import { InboxAiReread, InboxFileAllSure, InboxRevert } from "@/components/crm/inbox/InboxRevert";
 import { FilterChip } from "@/components/crm/customer/OldCrmParts";
@@ -94,14 +95,15 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         {(tab === "pending" || tab === "unassigned") && (
           <span className="ms-auto flex flex-wrap items-center gap-2">
             {aiEnabled() && !aiQueue.running && <InboxAiReread count={count("PENDING") + count("UNASSIGNED")} />}
-            {tab === "pending" && <InboxFileAllSure count={sure} />}
+            {tab === "pending" && !aiQueue.running && <InboxFileAllSure count={sure} />}
           </span>
         )}
       </div>
 
+      <InboxLiveRefresh active={aiQueue.running > 0 || bulk.running} />
       {aiQueue.running > 0 && (
         <p className="mt-4 rounded-xl border border-purple-200 bg-tint px-4 py-2.5 text-sm text-purple-900">
-          {t("هوش مصنوعی در حال خواندن نامه‌هاست: {done} از {total} — صفحه را تازه کنید. تا تمام نشده، ثبت نکنید.", { done: fa(aiQueue.done), total: fa(aiQueue.total) })}
+          {t("هوش مصنوعی در حال خواندن نامه‌هاست: {done} از {total} — صفحه خودش به‌روز می‌شود. تا تمام نشده، ثبت نکنید.", { done: fa(aiQueue.done), total: fa(aiQueue.total) })}
         </p>
       )}
       {aiQueue.running === 0 && aiQueue.failed > 0 && (
@@ -112,7 +114,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
 
       {bulk.running ? (
         <p className="mt-4 rounded-xl border border-purple-200 bg-tint px-4 py-2.5 text-sm text-purple-900">
-          {t("در حال ثبت دسته‌ای: {done} از {total} (شروع توسط {name}) — صفحه را تازه کنید.", { done: fa(bulk.done), total: fa(bulk.total), name: bulk.by })}
+          {t("در حال ثبت دسته‌ای: {done} از {total} (شروع توسط {name}) — صفحه خودش به‌روز می‌شود.", { done: fa(bulk.done), total: fa(bulk.total), name: bulk.by })}
         </p>
       ) : bulk.finishedAt && Date.now() - bulk.finishedAt.getTime() < 30 * 60_000 ? (
         <p className={`mt-4 rounded-xl border px-4 py-2.5 text-sm ${bulk.error ? "border-danger/30 text-danger" : "border-border text-success"}`}>

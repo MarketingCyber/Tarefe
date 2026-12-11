@@ -43,6 +43,9 @@ export function InboxUpload() {
       }),
     );
     router.refresh();
+    // The AI starts reading right after the last upload's response; a second refresh picks up its progress note, and
+    // from then on InboxLiveRefresh keeps the page current.
+    window.setTimeout(() => router.refresh(), 2500);
   }
 
   return (
