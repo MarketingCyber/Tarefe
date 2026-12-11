@@ -277,11 +277,15 @@ const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) /
  * form whose columns came out scrambled, so a person checks it.
  */
 function proposedChanges(doc: { summary: string | null; numbers: string[]; text: string | null }, contract: Record<string, unknown> | null): ProposedChange[] {
-  if (!contract || !isPolicy(doc.summary)) return [];
+  if (!contract) return [];
   const rows: ProposedChange[] = [];
-  if (contract.new_police_downloaded !== true) rows.push({ key: "police", old: null, value: "yes", checked: true });
+  // Empty «شماره قرارداد»: filled from the number the letter prints, for every kind of letter (owner 2026-12-11), not
+  // only policies — a bill or a question from the insurer carries the same Versicherungsschein-Nr.
   const number = policyNumber(doc.numbers);
-  if (number && !String(contract.new_shomareh ?? "").trim()) rows.push({ key: "number", old: null, value: number, checked: true });
+  const emptyNumber = number && !String(contract.new_shomareh ?? "").trim();
+  if (!isPolicy(doc.summary)) return emptyNumber ? [{ key: "number", old: null, value: number, checked: true }] : [];
+  if (contract.new_police_downloaded !== true) rows.push({ key: "police", old: null, value: "yes", checked: true });
+  if (emptyNumber) rows.push({ key: "number", old: null, value: number, checked: true });
   const d = letterDates(doc.text ?? "");
   for (const [key, field, value] of [["start", "new_startdate", d.start], ["end", "new_dateend", d.end]] as const) {
     if (!value) continue;
@@ -343,9 +347,10 @@ async function fileOne(
   // Never for policies (operator feedback, owner 2026-12-03): the operator files them; the number goes on the contract.
   const policy = subject === "#Vertrag";
   const followUp = (choice.followUp ?? doc.followUp) && !doc.outgoing && !policy;
-  // Policy on a contract: the ticked contract changes (default: what the card pre-ticks).
+  // Letter on a contract: the ticked contract changes (default: what the card pre-ticks) — for a policy police / number /
+  // dates, for any other letter only an empty contract number.
   let crmChanges: ContractChange[] = [];
-  if (policy && contract && noteId) {
+  if (contract && noteId) {
     const rows = proposedChanges(doc, await contractData(contract.id));
     const on = (k: ProposedChange["key"]) => rows.find((r) => r.key === k && (choice.changes ? choice.changes.includes(k) : r.checked));
     crmChanges = await applyContractChanges(contract.id, { police: !!on("police"), number: on("number")?.value, start: on("start")?.value, end: on("end")?.value }, me).catch(() => []);
