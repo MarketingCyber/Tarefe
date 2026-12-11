@@ -37,6 +37,9 @@ async function contacts(): Promise<Contact[]> {
   return list;
 }
 
+/** Reason text when exactly one contract of the customer has the letter's insurer and kind (used by «ثبت بیمه‌نامه‌های تازه»). */
+export const ONE_CONTRACT = "همان بیمه‌گر و همان نوع بیمه.";
+
 /**
  * Every contract number in the old CRM with its customer — for letters whose name is not found (spelling «Sedighi» /
  * «Sediqi», a shortened surname, a company as policyholder, machine-made BiPRO letters; 16 of 26 such letters on
@@ -175,7 +178,7 @@ export async function matchLetter(r: Reading): Promise<Match> {
       sure,
       contract: cands[0],
       confidence: "product",
-      reason: cands.length === 1 ? "همان بیمه‌گر و همان نوع بیمه." : `همان بیمه‌گر و نوع بیمه (${cands.length} قرارداد؛ جدیدترینِ باز انتخاب شد).`,
+      reason: cands.length === 1 ? ONE_CONTRACT : `همان بیمه‌گر و نوع بیمه (${cands.length} قرارداد؛ جدیدترینِ باز انتخاب شد).`,
     };
   return { customer, candidates, sure, contract: null, confidence: "customer", reason: "مشتری روشن است؛ قرارداد مناسبی پیدا نشد — روی خود مشتری ثبت می‌شود." };
 }

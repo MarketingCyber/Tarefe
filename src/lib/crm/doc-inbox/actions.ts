@@ -12,6 +12,7 @@ import { canAccessPipeline } from "@/lib/permissions";
 import { ALLOWED_MIME_TYPES, MAX_UPLOAD_BYTES, readUploadedFile, saveUploadedFile } from "@/lib/document-storage";
 import { pdfText, readLetter } from "@/lib/crm/doc-inbox/read";
 import { contractsOf, matchAi, matchLetter } from "@/lib/crm/doc-inbox/match";
+import { newPolicyIds, policyNumber } from "@/lib/crm/doc-inbox/new-policies";
 import { applyContractChanges, cancelInboxTask, clearContractNumber, createInboxTask, fileInboxNote, INBOX_MARK, revertContractChanges, type ContractChange, INBOX_NOTE_PREFIX, revertInboxNote, WriteRefused } from "@/lib/dynamics/write";
 import { isImportant, isOutgoing, isPolicy, letterDates, summarize } from "@/lib/crm/doc-inbox/summary";
 import { CrmError } from "@/lib/dynamics/client";
@@ -262,11 +263,6 @@ export async function inboxContracts(contactId: string) {
  */
 
 /** The policy's number as printed («Versicherungsschein-Nr.: …»), for an empty Vertragsnummer on the contract. */
-function policyNumber(numbers: string[]) {
-  const pick = numbers.find((n) => /versicherungsschein|police|vertrag/i.test(n.split(":")[0])) ?? null;
-  const value = pick?.slice(pick.indexOf(":") + 1).trim() ?? "";
-  return value.length >= 4 ? value : null;
-}
 
 /** One proposed change to the contract when a policy is filed — shown with a tick, the person may untick it. */
 export type ProposedChange = { key: "police" | "number" | "start" | "end"; old: string | null; value: string; checked: boolean };
@@ -428,6 +424,25 @@ export async function fileAllSure(): Promise<InboxResult> {
   if (bulk.running) return { ok: false, message: t("ثبت دسته‌ای در حال انجام است ({done} از {total}).", { done: bulk.done, total: bulk.total }) };
   if (aiQueue.running > 0) return { ok: false, message: t("هوش مصنوعی هنوز در حال خواندن نامه‌هاست؛ بعد از تمام شدن، «ثبت همه مطمئن‌ها» را بزنید.") };
   const docs = await prisma.inboxDocument.findMany({ where: { status: "PENDING", confidence: "number" }, select: { id: true }, orderBy: { createdAt: "asc" } });
+  return fileInBackground(docs.map((d) => d.id), me, t);
+}
+
+/**
+ * «ثبت بیمه‌نامه‌های تازه» (owner 2026-12-11): new policies whose single matching contract has no number yet in the
+ * CRM (rules in new-policies.ts). Filed exactly as by hand: note + file, police downloaded, the letter's number written
+ * into the empty field, start / end dates; «برگرداندن» undoes all of it. Shares the one background run with the other.
+ */
+export async function fileNewPolicies(): Promise<InboxResult> {
+  const { t } = await getOpsI18n();
+  const me = await staff();
+  if (!me) return { ok: false, message: t("دسترسی ندارید.") };
+  if (bulk.running) return { ok: false, message: t("ثبت دسته‌ای در حال انجام است ({done} از {total}).", { done: bulk.done, total: bulk.total }) };
+  if (aiQueue.running > 0) return { ok: false, message: t("هوش مصنوعی هنوز در حال خواندن نامه‌هاست؛ بعد از تمام شدن دوباره بزنید.") };
+  return fileInBackground(await newPolicyIds(), me, t);
+}
+
+async function fileInBackground(ids: string[], me: NonNullable<Awaited<ReturnType<typeof staff>>>, t: Awaited<ReturnType<typeof getOpsI18n>>["t"]): Promise<InboxResult> {
+  const docs = ids.map((id) => ({ id }));
   if (!docs.length) return { ok: true, message: t("{n} مدرک ثبت شد.", { n: 0 }) };
   Object.assign(bulk, { running: true, total: docs.length, done: 0, by: me.name, error: null, finishedAt: null });
   after(async () => {

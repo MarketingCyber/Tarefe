@@ -13,10 +13,11 @@ import { archiveInbox, commentInbox, parkInbox, referInbox, restoreInbox, setInb
 import { InboxUpload } from "@/components/crm/inbox/InboxUpload";
 import { InboxLiveRefresh } from "@/components/crm/inbox/InboxLiveRefresh";
 import { InboxAssign } from "@/components/crm/inbox/InboxAssign";
-import { InboxAiReread, InboxFileAllSure, InboxRevert } from "@/components/crm/inbox/InboxRevert";
+import { InboxAiReread, InboxFileAllSure, InboxFileNewPolicies, InboxRevert } from "@/components/crm/inbox/InboxRevert";
 import { FilterChip } from "@/components/crm/customer/OldCrmParts";
 import { Badge, type BadgeTone } from "@/components/shared/Badge";
 import { getOpsI18n } from "@/lib/ops-i18n/server";
+import { newPolicyIds } from "@/lib/crm/doc-inbox/new-policies";
 import type { InboxDocument } from "@prisma/client";
 
 /**
@@ -48,7 +49,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const tab: Tab = (TABS as readonly string[]).includes((await searchParams).tab ?? "") ? ((await searchParams).tab as Tab) : "pending";
   const dry = writeMode() !== "on";
 
-  const [counts, docs, sure, staff] = await Promise.all([
+  const [counts, docs, sure, staff, newPolicies] = await Promise.all([
     prisma.inboxDocument.groupBy({ by: ["status"], _count: { _all: true } }),
     prisma.inboxDocument.findMany({
       where: { status: STATUS[tab] },
@@ -57,6 +58,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
     }),
     prisma.inboxDocument.count({ where: { status: "PENDING", confidence: "number" } }),
     tab === "unassigned" ? prisma.user.findMany({ where: { active: true, role: { in: ["ADVISOR", "ADMIN", "LEAD_MANAGER", "MARKETER"] } }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [],
+    tab === "pending" ? newPolicyIds().then((ids) => ids.length) : 0,
   ]);
   const count = (s: InboxDocument["status"]) => counts.find((c) => c.status === s)?._count._all ?? 0;
   const fa = (n: number) => n.toLocaleString(intl);
@@ -96,6 +98,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
           <span className="ms-auto flex flex-wrap items-center gap-2">
             {aiEnabled() && !aiQueue.running && <InboxAiReread count={count("PENDING") + count("UNASSIGNED")} />}
             {tab === "pending" && !aiQueue.running && <InboxFileAllSure count={sure} />}
+            {tab === "pending" && !aiQueue.running && <InboxFileNewPolicies count={newPolicies} />}
           </span>
         )}
       </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { revertInbox, fileAllSure, aiReadWaiting, type InboxResult } from "@/lib/crm/doc-inbox/actions";
+import { revertInbox, fileAllSure, fileNewPolicies, aiReadWaiting, type InboxResult } from "@/lib/crm/doc-inbox/actions";
 import { useOpsI18n } from "@/lib/ops-i18n/client";
 
 /** «برگرداندن» of a filing — asks first, then removes the inbox's note from the old CRM. */
@@ -40,6 +40,27 @@ export function InboxFileAllSure({ count }: { count: number }) {
     >
       <button type="submit" disabled={pending} className="press rounded-full bg-purple-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-purple-900 disabled:opacity-50">
         {pending ? t("در حال ثبت…") : t("ثبت همه مطمئن‌ها ({n})", { n: count.toLocaleString(intl) })}
+      </button>
+      {state && <span className={`text-xs ${state.ok ? "text-success" : "text-danger"}`}>{state.message}</span>}
+    </form>
+  );
+}
+
+/** «ثبت بیمه‌نامه‌های تازه» — new policies whose single matching contract has no number yet; asks first. */
+export function InboxFileNewPolicies({ count }: { count: number }) {
+  const { t, intl } = useOpsI18n();
+  const [state, action, pending] = useActionState<InboxResult, FormData>(async () => fileNewPolicies(), null);
+  if (!count) return null;
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => {
+        if (!confirm(t("{n} بیمه‌نامه تازه ثبت شوند؟ مشتری قطعی است، فقط یک قرارداد با همان بیمه‌گر و نوع بیمه دارد و شماره آن قرارداد در CRM خالی است؛ شماره نامه در قرارداد نوشته می‌شود. هر ثبت قابل برگرداندن است.", { n: count.toLocaleString(intl) }))) e.preventDefault();
+      }}
+      className="flex flex-wrap items-center gap-2"
+    >
+      <button type="submit" disabled={pending} className="press rounded-full bg-purple-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-purple-900 disabled:opacity-50">
+        {pending ? t("در حال ثبت…") : t("ثبت بیمه‌نامه‌های تازه ({n})", { n: count.toLocaleString(intl) })}
       </button>
       {state && <span className={`text-xs ${state.ok ? "text-success" : "text-danger"}`}>{state.message}</span>}
     </form>
