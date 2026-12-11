@@ -10,10 +10,11 @@ import type { Locale } from "@/lib/taxonomy";
  *  - "app":   mobile-app sign-in (the original use, routes under /api/v1/auth)
  *  - "web":   customer sign-in / sign-up on the website (no password; proves the address is theirs)
  *  - "staff": the second step of every staff sign-in to the CRM when no authenticator app is set up
+ *  - "reset": "forgot password" (staff and anyone else with a password): the code lets them set a new one
  * A code is valid for CODE_TTL_MINUTES, only for its own purpose, for MAX_CODE_ATTEMPTS tries, and once.
  * Only a hash is stored. At most MAX_PER_WINDOW codes per address and purpose in WINDOW_MS.
  */
-export type CodePurpose = "app" | "web" | "staff";
+export type CodePurpose = "app" | "web" | "staff" | "reset";
 
 const MAX_PER_WINDOW = 3;
 const WINDOW_MS = 10 * 60 * 1000;
@@ -41,6 +42,26 @@ const TEXT: Record<Exclude<CodePurpose, "app">, Record<Locale, { subject: (c: st
       heading: "Код для входа в Tarefe",
       body: `Введите этот код на странице входа. Он действует ${CODE_TTL_MINUTES} минут.`,
       note: "Если вы не запрашивали код, просто проигнорируйте это письмо. Без кода никто не войдёт в ваш аккаунт.",
+    },
+  },
+  reset: {
+    fa: {
+      subject: (c) => `کد ساختن رمز تازه در تعرفه: ${c}`,
+      heading: "رمز عبور تازه",
+      body: `برای ساختن رمز عبور تازه، این کد را در صفحه «فراموشی رمز» وارد کن. تا ${CODE_TTL_MINUTES} دقیقه معتبر است.`,
+      note: "اگر خودت این را نخواسته‌ای، این ایمیل را نادیده بگیر؛ رمزت عوض نمی‌شود.",
+    },
+    de: {
+      subject: (c) => `Code für ein neues Tarefe-Passwort: ${c}`,
+      heading: "Neues Passwort",
+      body: `Geben Sie diesen Code auf der Seite „Passwort vergessen" ein, um ein neues Passwort festzulegen. Er gilt ${CODE_TTL_MINUTES} Minuten.`,
+      note: "Sie haben das nicht angefordert? Dann ignorieren Sie diese E-Mail; Ihr Passwort bleibt unverändert.",
+    },
+    ru: {
+      subject: (c) => `Код для нового пароля Tarefe: ${c}`,
+      heading: "Новый пароль",
+      body: `Введите этот код на странице «Забыли пароль», чтобы задать новый пароль. Он действует ${CODE_TTL_MINUTES} минут.`,
+      note: "Если вы этого не запрашивали, проигнорируйте письмо — пароль не изменится.",
     },
   },
   staff: {

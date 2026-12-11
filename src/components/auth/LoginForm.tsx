@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
@@ -34,6 +35,7 @@ const LABELS: Record<
     tooManyCodes: string;
     useCode: string;
     usePassword: string;
+    forgot: string;
   }
 > = {
   fa: {
@@ -58,7 +60,8 @@ const LABELS: Record<
     emailCodeError: "کد درست نیست.",
     emailExpired: "این کد دیگر معتبر نیست. برگرد و دوباره وارد شو تا کد تازه بیاید.",
     tooManyCodes: "تعداد کدها زیاد شد. چند دقیقه صبر کن.",
-    useCode: "رمز را فراموش کرده‌ای؟ با کد ایمیلی وارد شو",
+    useCode: "ورود با کد ایمیلی، بدون رمز",
+    forgot: "رمز عبورت را فراموش کرده‌ای؟",
     usePassword: "ورود با رمز عبور",
   },
   de: {
@@ -83,7 +86,8 @@ const LABELS: Record<
     emailCodeError: "Der Code ist falsch.",
     emailExpired: "Dieser Code gilt nicht mehr. Geh zurück und melde dich erneut an, um einen neuen zu bekommen.",
     tooManyCodes: "Zu viele Codes. Bitte einige Minuten warten.",
-    useCode: "Passwort vergessen? Mit E-Mail-Code anmelden",
+    useCode: "Mit E-Mail-Code anmelden, ohne Passwort",
+    forgot: "Passwort vergessen?",
     usePassword: "Mit Passwort anmelden",
   },
   ru: {
@@ -108,7 +112,8 @@ const LABELS: Record<
     emailCodeError: "Неверный код.",
     emailExpired: "Код больше не действует. Вернитесь и войдите снова, чтобы получить новый.",
     tooManyCodes: "Слишком много кодов. Подождите несколько минут.",
-    useCode: "Забыли пароль? Войти по коду из письма",
+    useCode: "Войти по коду из письма, без пароля",
+    forgot: "Забыли пароль?",
     usePassword: "Войти с паролем",
   },
 };
@@ -374,6 +379,9 @@ export function LoginForm({ locale, googleEnabled = false }: { locale: Locale; g
       >
         {submitting ? labels.sending : labels.submit}
       </button>
+      <Link href={`/${locale}/login/reset`} className="justify-self-center text-xs font-semibold text-purple-600 hover:underline">
+        {labels.forgot}
+      </Link>
       </form>
       {switchLink}
     </div>
