@@ -154,8 +154,16 @@ function queueAi(ids: string[]) {
             await aiRead(id);
           } catch (e) {
             aiQueue.failed++;
-            aiQueue.lastError = e instanceof Error ? e.message.slice(0, 200) : String(e);
-            await prisma.inboxDocument.update({ where: { id }, data: { reason: "خواندن با هوش مصنوعی نشد — خلاصه از روی متن ساخته شده؛ قبل از ثبت بررسی کنید." } }).catch(() => {});
+            const msg = e instanceof Error ? e.message : String(e);
+            // A damaged file (2026-12-11: a scan whose PDF lists 8 pages but holds only 2 — broken at the source, not by
+            // the upload): say so in plain words and name the file, instead of the raw API error.
+            const broken = /media_processing_failed|PDF specified was not valid|Could not process image/i.test(msg);
+            const doc = broken ? await prisma.inboxDocument.findUnique({ where: { id }, select: { filename: true } }).catch(() => null) : null;
+            aiQueue.lastError = broken ? `فایل خراب است: ${doc?.filename ?? id}` : msg.slice(0, 200);
+            const reason = broken
+              ? "فایل PDF خراب است (بخشی از صفحه‌ها در خود فایل نیست) و هوش مصنوعی نمی‌تواند آن را بخواند. نسخه سالم را از فرستنده بگیرید و دوباره بارگذاری کنید."
+              : "خواندن با هوش مصنوعی نشد — خلاصه از روی متن ساخته شده؛ قبل از ثبت بررسی کنید.";
+            await prisma.inboxDocument.update({ where: { id }, data: { reason } }).catch(() => {});
           }
           aiQueue.done++;
         }
