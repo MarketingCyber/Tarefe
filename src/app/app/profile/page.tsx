@@ -16,10 +16,11 @@ async function updateProfile(formData: FormData) {
   "use server";
   const session = await auth();
   if (!session?.user?.id) return;
-  const name = (formData.get("name") as string)?.trim();
+  const firstName = (formData.get("firstName") as string)?.trim().slice(0, 60);
+  const lastName = (formData.get("lastName") as string)?.trim().slice(0, 60);
   const phone = (formData.get("phone") as string)?.trim();
-  if (!name) return;
-  await prisma.user.update({ where: { id: session.user.id }, data: { name, phone: phone || null } });
+  if (!firstName || !lastName) return;
+  await prisma.user.update({ where: { id: session.user.id }, data: { firstName, lastName, name: `${firstName} ${lastName}`, phone: phone || null } });
   revalidatePath("/app/profile");
 }
 
@@ -116,17 +117,33 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
               which doesn't exist yet. Editable name/phone need no such flow. */}
           <input id="email" value={user.email} disabled className="font-latin rounded-lg border border-border bg-tint px-3.5 py-2.5 text-sm text-secondary" />
         </div>
-        <div className="grid gap-1.5">
-          <label htmlFor="name" className="text-xs font-semibold text-body">
-            نام
-          </label>
-          <input
-            id="name"
-            name="name"
-            defaultValue={user.name}
-            required
-            className="rounded-lg border border-border-strong bg-white px-3.5 py-2.5 text-sm text-purple-900 outline-none transition-colors focus:border-purple-600 focus:ring-2 focus:ring-purple-600/25"
-          />
+        <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-1.5">
+            <label htmlFor="firstName" className="text-xs font-semibold text-body">
+              نام
+            </label>
+            <input
+              id="firstName"
+              name="firstName"
+              defaultValue={user.firstName ?? user.name.split(" ")[0] ?? ""}
+              required
+              autoComplete="given-name"
+              className="rounded-lg border border-border-strong bg-white px-3.5 py-2.5 text-sm text-purple-900 outline-none transition-colors focus:border-purple-600 focus:ring-2 focus:ring-purple-600/25"
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <label htmlFor="lastName" className="text-xs font-semibold text-body">
+              نام خانوادگی
+            </label>
+            <input
+              id="lastName"
+              name="lastName"
+              defaultValue={user.lastName ?? user.name.split(" ").slice(1).join(" ")}
+              required
+              autoComplete="family-name"
+              className="rounded-lg border border-border-strong bg-white px-3.5 py-2.5 text-sm text-purple-900 outline-none transition-colors focus:border-purple-600 focus:ring-2 focus:ring-purple-600/25"
+            />
+          </div>
         </div>
         <div className="grid gap-1.5">
           <label htmlFor="phone" className="text-xs font-semibold text-body">

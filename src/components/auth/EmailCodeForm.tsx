@@ -13,7 +13,8 @@ import { track, EVENT } from "@/lib/analytics";
  */
 const T: Record<Locale, Record<string, string>> = {
   fa: {
-    name: "نام و نام خانوادگی",
+    firstName: "نام",
+    lastName: "نام خانوادگی",
     email: "ایمیل",
     send: "ارسال کد ورود",
     sending: "در حال ارسال...",
@@ -33,7 +34,8 @@ const T: Record<Locale, Record<string, string>> = {
     generic: "مشکلی پیش آمد. دوباره امتحان کن.",
   },
   de: {
-    name: "Vor- und Nachname",
+    firstName: "Vorname",
+    lastName: "Nachname",
     email: "E-Mail",
     send: "Anmeldecode senden",
     sending: "Wird gesendet...",
@@ -53,7 +55,8 @@ const T: Record<Locale, Record<string, string>> = {
     generic: "Etwas ist schiefgelaufen. Bitte erneut versuchen.",
   },
   ru: {
-    name: "Имя и фамилия",
+    firstName: "Имя",
+    lastName: "Фамилия",
     email: "Эл. почта",
     send: "Получить код для входа",
     sending: "Отправка...",
@@ -84,7 +87,8 @@ export function EmailCodeForm({ locale, withName = false, signup = false }: { lo
   const searchParams = useSearchParams();
   const t = T[locale];
   const [email, setEmail] = useState("");
-  const [name, setName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [step, setStep] = useState<"email" | "code">("email");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -117,7 +121,7 @@ export function EmailCodeForm({ locale, withName = false, signup = false }: { lo
     setError(null);
     try {
       const code = String(new FormData(e.currentTarget).get("code") ?? "");
-      const result = await signIn("email-code", { email, code, name, locale, redirect: false });
+      const result = await signIn("email-code", { email, code, firstName, lastName, locale, redirect: false });
       const c = result?.code;
       if (c || result?.error) {
         setError(
@@ -185,9 +189,15 @@ export function EmailCodeForm({ locale, withName = false, signup = false }: { lo
   return (
     <form onSubmit={onEmail} className="grid gap-4 rounded-2xl border border-border bg-white p-6">
       {withName && (
-        <div className="grid gap-1.5">
-          <label htmlFor="ec-name" className="text-xs font-semibold text-body">{t.name}</label>
-          <input id="ec-name" value={name} onChange={(e) => setName(e.target.value)} required autoComplete="name" className={input} />
+        <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-1.5">
+            <label htmlFor="ec-first" className="text-xs font-semibold text-body">{t.firstName}</label>
+            <input id="ec-first" value={firstName} onChange={(e) => setFirstName(e.target.value)} required autoComplete="given-name" className={input} />
+          </div>
+          <div className="grid gap-1.5">
+            <label htmlFor="ec-last" className="text-xs font-semibold text-body">{t.lastName}</label>
+            <input id="ec-last" value={lastName} onChange={(e) => setLastName(e.target.value)} required autoComplete="family-name" className={input} />
+          </div>
         </div>
       )}
       <div className="grid gap-1.5">

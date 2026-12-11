@@ -124,3 +124,8 @@ export const STATUS_WORDS: Record<0 | 1 | 2, Record<Locale, string>> = {
   1: T("در حال انجام", "In Bearbeitung", "В работе"),
   2: T("انجام شد", "Erledigt", "Выполнен"),
 };
+
+/** Profile photo URL; it changes with every new photo (its file name is in it), so the app never shows a cached old one. */
+export function avatarUrl(avatarPath: string | null | undefined) {
+  return avatarPath ? `/api/v1/me/avatar?v=${encodeURIComponent(avatarPath.replace(/^avatars\//, "").replace(/\.webp$/, ""))}` : null;
+}

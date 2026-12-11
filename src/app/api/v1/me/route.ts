@@ -1,21 +1,33 @@
 import { prisma } from "@/lib/db";
-import { ok, fail, readJson, requireUser, isLocale } from "@/lib/app-api";
+import { ok, fail, readJson, requireUser, isLocale, avatarUrl } from "@/lib/app-api";
+
+function profile(u: { id: string; email: string; name: string; firstName: string | null; lastName: string | null; locale: string; avatarPath: string | null }) {
+  return { id: u.id, email: u.email, name: u.name, firstName: u.firstName, lastName: u.lastName, locale: u.locale, avatarUrl: avatarUrl(u.avatarPath) };
+}
 
 export async function GET(request: Request) {
   const user = await requireUser(request);
   if (user instanceof Response) return user;
-  return ok({ id: user.id, email: user.email, name: user.name, locale: user.locale });
+  const full = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+  return ok(profile(full));
 }
 
 /** The customer can change their display name and app language. Email changes go through an advisor. */
 export async function PATCH(request: Request) {
   const user = await requireUser(request);
   if (user instanceof Response) return user;
-  const body = await readJson<{ name?: unknown; locale?: unknown }>(request);
+  const body = await readJson<{ name?: unknown; firstName?: unknown; lastName?: unknown; locale?: unknown }>(request);
   if (!body) return fail(400, "invalid_body");
 
-  const data: { name?: string; locale?: "fa" | "de" | "ru" } = {};
-  if (body.name !== undefined) {
+  const data: { name?: string; firstName?: string; lastName?: string; locale?: "fa" | "de" | "ru" } = {};
+  // First and last name (owner, 2026-12-11): both required together; the full name follows them.
+  if (body.firstName !== undefined || body.lastName !== undefined) {
+    const f = typeof body.firstName === "string" ? body.firstName.trim() : "";
+    const l = typeof body.lastName === "string" ? body.lastName.trim() : "";
+    if (f.length < 1 || l.length < 1 || f.length > 60 || l.length > 60) return fail(400, "invalid_name", "First and last name, up to 60 characters each");
+    Object.assign(data, { firstName: f, lastName: l, name: `${f} ${l}` });
+  }
+  if (body.name !== undefined && data.name === undefined) {
     if (typeof body.name !== "string" || body.name.trim().length < 2 || body.name.trim().length > 80) return fail(400, "invalid_name", "Name must be 2 to 80 characters");
     data.name = body.name.trim();
   }
@@ -23,8 +35,8 @@ export async function PATCH(request: Request) {
     if (!isLocale(body.locale)) return fail(400, "invalid_locale");
     data.locale = body.locale;
   }
-  const updated = await prisma.user.update({ where: { id: user.id }, data, select: { id: true, email: true, name: true, locale: true } });
-  return ok(updated);
+  const updated = await prisma.user.update({ where: { id: user.id }, data });
+  return ok(profile(updated));
 }
 
 /**

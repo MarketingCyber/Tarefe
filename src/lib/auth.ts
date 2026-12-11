@@ -174,7 +174,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       credentials: {
         email: { label: "Email", type: "email" },
         code: { label: "Code", type: "text" },
-        name: { label: "Name", type: "text" },
+        firstName: { label: "First name", type: "text" },
+        lastName: { label: "Last name", type: "text" },
         locale: { label: "Locale", type: "text" },
       },
       async authorize(credentials, request) {
@@ -192,7 +193,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (checked === "invalid") throw new EmailCodeInvalidError();
         if (checked === "expired") throw new EmailCodeExpiredError();
 
-        const name = typeof credentials?.name === "string" ? credentials.name.trim().slice(0, 120) : "";
+        const firstName = typeof credentials?.firstName === "string" ? credentials.firstName.trim().slice(0, 60) : "";
+        const lastName = typeof credentials?.lastName === "string" ? credentials.lastName.trim().slice(0, 60) : "";
+        const name = [firstName, lastName].filter(Boolean).join(" ");
+        const names = firstName && lastName ? { firstName, lastName } : {};
         const user = existing
           ? existing.emailVerifiedAt
             ? existing
@@ -200,12 +204,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               where: { id: existing.id },
               // A password set before the address was proven may belong to someone else who registered with this
               // e-mail: it goes. The owner signs in with codes (or sets a new password later).
-              data: { emailVerifiedAt: new Date(), passwordHash: null, ...(name && !existing.name ? { name } : {}) },
+              data: { emailVerifiedAt: new Date(), passwordHash: null, ...(name && !existing.name ? { name, ...names } : {}) },
             })
           : await prisma.user.create({
               data: {
                 email,
                 name,
+                ...names,
                 role: "CUSTOMER",
                 locale: isLocale(credentials?.locale) ? credentials.locale : "fa",
                 emailVerifiedAt: new Date(),

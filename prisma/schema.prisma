@@ -74,6 +74,14 @@ model User {
   // automatically (lib/crm/customer-link.ts), so registering with someone else's address shows nothing of theirs.
   emailVerifiedAt DateTime?
 
+  // Owner, 2026-12-11: first and last name kept apart (app and website ask for both). `name` stays the full name
+  // shown everywhere ("first last"), kept in step whenever these change.
+  firstName  String?
+  lastName   String?
+  // Profile photo: a 400x400 WebP in the private upload folder (avatars/…), served only to its owner via
+  // /api/v1/me/avatar. Changes name on every upload so caches never show an old photo.
+  avatarPath String?
+
   // Staff only (2026-10-31): who this staff member is in the old CRM (a Dynamics systemuser id from the mirror),
   // chosen by themselves on /ops/tasks — the default "mine" filter for old-CRM tasks and contracts.
   crmUserId String?
