@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MixedLine } from "@/components/shared/MixedText";
 import { Panel } from "@/components/crm/Panel";
 import { prisma } from "@/lib/db";
 import { fieldValue, plainText } from "@/lib/dynamics/view";
@@ -99,11 +100,14 @@ export async function CrmFormSections({
                   <dd
                     className={`mt-0.5 text-sm font-semibold text-body break-words ${r.value!.text.length > 60 ? "line-clamp-4 whitespace-pre-line font-medium" : ""}`}
                     title={r.value!.text.length > 60 ? r.value!.text : undefined}
+                    dir={r.value!.text.length > 60 && !r.value!.href ? "auto" : undefined}
                   >
                     {r.value!.href ? (
                       <Link href={r.value!.href} className="text-purple-600 hover:underline">
                         <bdi>{r.value!.text}</bdi>
                       </Link>
+                    ) : r.value!.text.length > 60 ? (
+                      <MixedLine text={r.value!.text} />
                     ) : (
                       <bdi>{r.value!.text}</bdi>
                     )}

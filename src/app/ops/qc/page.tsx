@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MixedText } from "@/components/shared/MixedText";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -73,7 +74,7 @@ export default async function QcPage({ searchParams }: { searchParams: Promise<{
                   {r.path}
                 </Link>
               </div>
-              <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-body [overflow-wrap:anywhere]">{r.note}</p>
+              <MixedText text={r.note} className="mt-3 text-sm leading-relaxed text-body [overflow-wrap:anywhere]" />
               {r.answer && (
                 <p className="mt-3 rounded-xl bg-tint px-3 py-2 text-sm text-body">
                   <span className="font-medium">{t("پاسخ:")} </span>

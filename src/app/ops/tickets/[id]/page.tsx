@@ -1,4 +1,5 @@
 import { Panel } from "@/components/crm/Panel";
+import { MixedText } from "@/components/shared/MixedText";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
@@ -186,7 +187,7 @@ export default async function OpsTicketDetailPage({ params, searchParams }: { pa
               {ticket.messages.map((m) => (
                 <div key={m.id} className={`max-w-[80%] rounded-xl p-3 ${m.sender.role === "CUSTOMER" ? "bg-tint" : "ms-auto bg-purple-600/10"}`}>
                   <p className="text-xs font-semibold text-purple-900">{m.sender.name}</p>
-                  <p className="mt-1 whitespace-pre-line text-sm text-body [overflow-wrap:anywhere]">{m.content}</p>
+                  <MixedText text={m.content} className="mt-1 text-sm text-body [overflow-wrap:anywhere]" />
                   {m.document && (
                     <a href={`/api/documents/${m.document.id}`} dir="auto" className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-white px-2.5 py-1 text-xs font-medium text-purple-900 hover:border-purple-600">
                       <Paperclip size={12} />

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MixedText } from "@/components/shared/MixedText";
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { auth } from "@/lib/auth";
@@ -65,7 +66,7 @@ export default async function OldCrmRecordPage({ params }: { params: Promise<{ e
         {r.value?.link ? (
           <Link href={`/ops/old-crm/${r.value.link.entity}/${r.value.link.id}`} className="text-purple-600 hover:underline">{r.value.text}</Link>
         ) : (
-          (r.value?.text ?? "—")
+          <MixedText text={r.value?.text ?? "—"} />
         )}
       </dd>
     </div>

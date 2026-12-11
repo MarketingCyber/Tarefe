@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MixedLine } from "@/components/shared/MixedText";
 import type { Icon } from "@phosphor-icons/react";
 import { CalendarBlank, EnvelopeSimple, ListChecks, NotePencil, Paperclip, Phone } from "@phosphor-icons/react/dist/ssr";
 import { Badge, type BadgeTone } from "@/components/shared/Badge";
@@ -226,7 +227,7 @@ export async function HistoryItem({ r, customerId }: { r: CrmRow; customerId: st
         </Link>
         {about && <p className="mt-0.5 text-xs text-secondary">{t("درباره:")} {about}</p>}
         {body && (
-          <p className="mt-1.5 line-clamp-4 whitespace-pre-line text-[13px] leading-relaxed text-body">
+          <p dir="auto" className="mt-1.5 line-clamp-4 whitespace-pre-line text-start text-[13px] leading-relaxed text-body">
             <Linkified text={body} />
           </p>
         )}
@@ -297,7 +298,7 @@ function Linkified({ text }: { text: string }) {
             {part.length > 68 ? "…" : ""}
           </a>
         ) : (
-          part
+          <MixedLine key={i} text={part} />
         ),
       )}
     </>

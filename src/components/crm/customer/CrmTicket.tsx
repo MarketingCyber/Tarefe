@@ -1,4 +1,5 @@
 import { Panel } from "@/components/crm/Panel";
+import { MixedText } from "@/components/shared/MixedText";
 import Link from "next/link";
 import { CrmEditPanel } from "@/components/crm/customer/CrmEditPanel";
 import { writeMode } from "@/lib/dynamics/write";
@@ -123,11 +124,11 @@ export async function CrmTicket({ id, history }: { id: string; history?: string 
       <div className="mt-4 grid gap-4 @3xl:grid-cols-3">
         <div className="space-y-4 @3xl:col-span-2">
           <Panel title={t("شرح درخواست")}>
-            <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-body [overflow-wrap:anywhere]">{description || t("شرحی ثبت نشده.")}</p>
+            <MixedText text={description || t("شرحی ثبت نشده.")} className="mt-3 text-sm leading-relaxed text-body [overflow-wrap:anywhere]" />
             {operatorNote && (
               <>
                 <h3 className="mt-5 text-xs font-bold text-secondary">{t("یادداشت اپراتور")}</h3>
-                <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-body [overflow-wrap:anywhere]">{operatorNote}</p>
+                <MixedText text={operatorNote} className="mt-1 text-sm leading-relaxed text-body [overflow-wrap:anywhere]" />
               </>
             )}
           </Panel>

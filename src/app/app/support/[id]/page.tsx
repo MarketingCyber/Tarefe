@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { MixedText } from "@/components/shared/MixedText";
 import { refreshCustomerForRequest } from "@/lib/crm/customer-link";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
@@ -84,7 +85,7 @@ export default async function SupportTicketPage({ params }: { params: Promise<{ 
           {ticket.messages.map((m) => (
             <div key={m.id} className={`max-w-[80%] rounded-xl p-3 ${m.sender.role === "CUSTOMER" ? "me-auto bg-purple-600/10" : "bg-tint"}`}>
               <p className="text-xs font-semibold text-purple-900">{m.sender.role === "CUSTOMER" ? "شما" : m.sender.name}</p>
-              <p className="mt-1 whitespace-pre-line text-sm text-body [overflow-wrap:anywhere]">{m.content}</p>
+              <MixedText text={m.content} className="mt-1 text-sm text-body [overflow-wrap:anywhere]" />
               {m.document && (
                 <a href={`/api/documents/${m.document.id}`} dir="auto" className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-white px-2.5 py-1 text-xs font-medium text-purple-900 hover:border-purple-600">
                   <Paperclip size={12} />

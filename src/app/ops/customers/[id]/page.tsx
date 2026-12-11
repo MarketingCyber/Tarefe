@@ -1,4 +1,5 @@
 import { plainText } from "@/lib/dynamics/view";
+import { MixedText } from "@/components/shared/MixedText";
 import { Panel } from "@/components/crm/Panel";
 import { notFound, redirect } from "next/navigation";
 import { ContactEditPanel, CrmEditPanel } from "@/components/crm/customer/CrmEditPanel";
@@ -225,9 +226,7 @@ export default async function CustomerDetailPage({
       {description && (
         <section className="rounded-2xl border border-warning/30 bg-warning-bg p-4">
           <h2 className="text-[15px] font-bold text-warning">{t("توضیحات")}</h2>
-          <p className="mt-2 max-h-56 overflow-y-auto whitespace-pre-line text-sm leading-relaxed text-body">
-            <bdi>{description}</bdi>
-          </p>
+          <MixedText text={description} className="mt-2 max-h-56 overflow-y-auto text-sm leading-relaxed text-body [overflow-wrap:anywhere]" />
         </section>
       )}
       </div>

@@ -35,7 +35,7 @@ export function MixedText({ text, className = "" }: { text: string; className?: 
             <MixedLine text={line} />
           </p>
         ) : (
-          <Fragment key={i} />
+          <Fragment key={i}>{i > 0 && <span aria-hidden className="block h-2" />}</Fragment>
         ),
       )}
     </div>

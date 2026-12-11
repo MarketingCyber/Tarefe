@@ -1,4 +1,5 @@
 import { Panel } from "@/components/crm/Panel";
+import { MixedText } from "@/components/shared/MixedText";
 import Link from "next/link";
 import { CrmEditPanel } from "@/components/crm/customer/CrmEditPanel";
 import { LeadLinks } from "@/components/crm/customer/LeadLinks";
@@ -147,7 +148,7 @@ export async function CrmLead({ id, history, linkQuery }: { id: string; history?
           </p>
         )}
 
-        {plain(d.description) && <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-body [overflow-wrap:anywhere]">{plain(d.description)}</p>}
+        {plain(d.description) && <MixedText text={plain(d.description)} className="mt-4 text-sm leading-relaxed text-body [overflow-wrap:anywhere]" />}
       </div>
 
       {/* Sales team 2026-11-28: the timeline (where notes are written) next to the form at the top, as on the contract

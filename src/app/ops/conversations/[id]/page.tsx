@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { MixedText } from "@/components/shared/MixedText";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
@@ -100,7 +101,7 @@ export default async function OpsConversationPage({ params }: { params: Promise<
               ) : (
                 <div key={m.id} className={`max-w-[80%] rounded-xl p-3 ${m.sender.role === "CUSTOMER" ? "bg-tint" : "ms-auto bg-purple-600/10"}`}>
                   <p className="text-xs font-semibold text-purple-900">{m.sender.name || t("مشتری")}</p>
-                  <p className="mt-1 whitespace-pre-line text-sm text-body">{m.content}</p>
+                  <MixedText text={m.content} className="mt-1 text-sm text-body [overflow-wrap:anywhere]" />
                   {m.document && (
                     <a href={`/api/documents/${m.document.id}`} className="mt-1 inline-block text-xs font-semibold text-purple-600 hover:underline">
                       {t("فایل:")} {m.document.title}
