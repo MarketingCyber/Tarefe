@@ -1,8 +1,8 @@
 import { Panel } from "@/components/crm/Panel";
 import Link from "next/link";
+import { OwnerShareHeader } from "@/components/crm/OwnerShareHeader";
 import { CrmEditPanel } from "@/components/crm/customer/CrmEditPanel";
-import { assignableUsers, writeMode } from "@/lib/dynamics/write";
-import { AssignForm } from "@/components/crm/customer/CrmEditForms";
+import { writeMode } from "@/lib/dynamics/write";
 import { JumpToNote } from "@/components/crm/customer/JumpToNote";
 import { AddNoteForm } from "@/components/crm/customer/CrmWriteForms";
 import { notFound, redirect } from "next/navigation";
@@ -65,8 +65,6 @@ export default async function ContractPage({ params, searchParams }: { params: P
   const customerName = shown(d, "customerid");
   // Owner in the header with «واگذاری» next to it (operators 2026-12-11: «how do we assign a contract?» — the form was
   // only inside the folded «ویرایش در CRM قدیم» panel).
-  const ownerId = typeof d._ownerid_value === "string" ? d._ownerid_value.toLowerCase() : null;
-  const users = writes !== "off" ? await assignableUsers() : [];
 
   return (
     <div className="container-page py-8">
@@ -90,20 +88,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
                 </Link>
               </p>
             )}
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-secondary">{t("مسئول:")}</span>
-              <span className="font-medium text-purple-900">{shown(d, "ownerid") ?? "—"}</span>
-              {writes !== "off" && (
-                <details className="group">
-                  <summary className="cursor-pointer list-none rounded-full border border-border-strong px-2.5 py-0.5 text-xs font-medium text-purple-900 hover:border-purple-600 group-open:border-purple-600 [&::-webkit-details-marker]:hidden">
-                    {t("واگذاری")}
-                  </summary>
-                  <div className="mt-2 w-80 max-w-full rounded-xl border border-border bg-tint/50 p-3">
-                    <AssignForm entity="opportunity" id={contract.crmId} returnPath={self} dry={writes === "dry"} users={users} ownerId={ownerId} />
-                  </div>
-                </details>
-              )}
-            </div>
+            <OwnerShareHeader entity="opportunity" id={contract.crmId} data={d} returnPath={self} />
           </div>
           <div className="flex flex-wrap gap-2">
             {writes !== "off" && (

@@ -7,6 +7,7 @@ import { writeMode } from "@/lib/dynamics/write";
 import { JumpToNote } from "@/components/crm/customer/JumpToNote";
 import { AddNoteForm, CancelActivityButton, CloseActivityButton } from "@/components/crm/customer/CrmWriteForms";
 import Link from "next/link";
+import { OwnerShareHeader } from "@/components/crm/OwnerShareHeader";
 import { ArrowSquareOut, DownloadSimple } from "@phosphor-icons/react/dist/ssr";
 import { prisma } from "@/lib/db";
 import { auth } from "@/lib/auth";
@@ -156,6 +157,7 @@ export default async function CustomerDetailPage({
               {[shown(c, "emailaddress1") ?? account?.email, shown(c, "mobilephone") ?? account?.phone, shown(c, "telephone1")].filter(Boolean).join(" · ") || "—"}
             </p>
             {address && <p className="mt-1 text-sm text-secondary">{address}</p>}
+            {contact && <OwnerShareHeader entity="contact" id={contact.crmId} data={c} returnPath={self} />}
           </div>
           {contact && (
             <div className="flex flex-wrap gap-2">
