@@ -1,5 +1,6 @@
 import { memoryTable } from "@/lib/crm/table-query";
 import Link from "next/link";
+import { RecordsBulkBar, TickAllCell, TickCell } from "@/components/crm/BulkRecords";
 import { redirect } from "next/navigation";
 import { MagnifyingGlass, UsersThree } from "@phosphor-icons/react/dist/ssr";
 import { prisma } from "@/lib/db";
@@ -102,6 +103,7 @@ export default async function OpsCustomersPage({ searchParams }: { searchParams:
   return (
     <div className="container-page py-8">
       <h1 className="text-2xl font-bold text-purple-900">{t("مشتریان")}</h1>
+      <RecordsBulkBar returnPath="/ops/customers" />
       <p className="mt-1 text-sm text-secondary">
         {t("همه مشتریان CRM قدیم ({n} نفر) همراه با حساب‌های سایت و اپ — هر ردیف به پروفایل کامل مشتری می‌رود.", { n: totalContacts.toLocaleString(intl) })}
       </p>
@@ -148,6 +150,7 @@ export default async function OpsCustomersPage({ searchParams }: { searchParams:
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-border text-xs text-secondary">
+                    <TickAllCell />
                     <ColumnHeader table="customers" col="name" label={colLabels.name} />
                     <ColumnHeader table="customers" col="no" label={colLabels.no} />
                     <th className="px-4 py-3 text-start font-medium">
@@ -166,6 +169,7 @@ export default async function OpsCustomersPage({ searchParams }: { searchParams:
                 <tbody>
                   {contacts.map((c) => (
                     <tr key={c.crmId} className="border-b border-border last:border-0 hover:bg-tint/50">
+                      <TickCell entity="contact" id={c.crmId} />
                       <td className="px-4 py-3 font-medium text-purple-900">
                         <Link href={`/ops/customers/${c.crmId}`} className="hover:text-purple-600 hover:underline">
                           {shown(c.data, "fullname") ?? t("بدون نام")}

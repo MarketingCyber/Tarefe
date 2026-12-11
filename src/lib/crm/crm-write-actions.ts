@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { canAccessPipeline } from "@/lib/permissions";
 import { CrmError } from "@/lib/dynamics/client";
-import { addNote, assignRecord, cancelActivity, closeActivity, rescheduleActivity, closeLead, CONTACT_FIELDS, scheduleCall, updateContact, updateLead, uploadFile, WriteRefused } from "@/lib/dynamics/write";
+import { addNote, assignRecord, cancelActivity, closeActivity, rescheduleActivity, shareActivity, closeLead, CONTACT_FIELDS, scheduleCall, updateContact, updateLead, uploadFile, WriteRefused } from "@/lib/dynamics/write";
 import { getOpsI18n } from "@/lib/ops-i18n/server";
 
 /**
@@ -96,7 +96,7 @@ export async function assignCrmRecord(_prev: WriteResult, formData: FormData): P
   return run(formData, "واگذار شد.", (actor) => assignRecord(String(formData.get("entity")), String(formData.get("id")), String(formData.get("userId")), actor));
 }
 
-/** Shares an old-CRM task / call / appointment with a colleague (Dynamics GrantAccess + crm_shares). */
+/** Shares an old-CRM record (lead, customer, contract, ticket, task, call, appointment) with a colleague (Dynamics GrantAccess + crm_shares). */
 export async function shareCrmActivity(_prev: WriteResult, formData: FormData): Promise<WriteResult> {
   return run(formData, "به اشتراک گذاشته شد.", async (actor) => {
     const { shareActivity } = await import("@/lib/dynamics/write");
@@ -241,7 +241,10 @@ export async function cancelCrmActivity(_prev: WriteResult, formData: FormData):
 
 export type BulkWriteResult = { ok: boolean; message: string; done: number; failed: number } | null;
 const BULK_MAX = 100;
-const BULK_OPS = ["assign", "due", "done", "cancel"] as const;
+const BULK_OPS = ["assign", "share", "due", "done", "cancel"] as const;
+const ACTIVITIES = ["task", "phonecall", "appointment"];
+/** Lists whose rows can be ticked: activities (all ops) and leads / customers / contracts / tickets (assign, share). */
+const RECORDS = ["lead", "contact", "opportunity", "incident"];
 
 /**
  * The selected tasks on /ops/tasks at once (operators 2026-12-11: «we assign 30–40 tasks to each other or move several
@@ -256,16 +259,16 @@ export async function bulkCrmActivities(_prev: BulkWriteResult, formData: FormDa
   if (!BULK_OPS.includes(op)) return { ok: false, message: t("کاری انتخاب نشده."), done: 0, failed: 0 };
   const items = [...new Set(formData.getAll("ids").map(String))]
     .map((v) => v.split(":"))
-    .filter((p): p is [string, string] => p.length === 2 && ["task", "phonecall", "appointment"].includes(p[0]));
+    .filter((p): p is [string, string] => p.length === 2 && (ACTIVITIES.includes(p[0]) || (RECORDS.includes(p[0]) && (op === "assign" || op === "share"))));
   if (!items.length) return { ok: false, message: t("هیچ کاری انتخاب نشده."), done: 0, failed: 0 };
   if (items.length > BULK_MAX) return { ok: false, message: t("حداکثر {n} کار در یک بار.", { n: BULK_MAX.toLocaleString(intl) }), done: 0, failed: 0 };
   const userId = String(formData.get("userId") ?? "");
   const date = String(formData.get("date") ?? "");
-  if (op === "assign" && !userId) return { ok: false, message: t("همکار را انتخاب کنید."), done: 0, failed: 0 };
+  if ((op === "assign" || op === "share") && !userId) return { ok: false, message: t("همکار را انتخاب کنید."), done: 0, failed: 0 };
   if (op === "due" && !date) return { ok: false, message: t("تاریخ جدید را انتخاب کنید."), done: 0, failed: 0 };
 
   const one = (entity: string, id: string) =>
-    op === "assign" ? assignRecord(entity, id, userId, actor) : op === "due" ? rescheduleActivity(entity, id, date, actor) : op === "done" ? closeActivity(entity, id, actor) : cancelActivity(entity, id, actor);
+    op === "assign" ? assignRecord(entity, id, userId, actor) : op === "share" ? shareActivity(entity, id, userId, actor) : op === "due" ? rescheduleActivity(entity, id, date, actor) : op === "done" ? closeActivity(entity, id, actor) : cancelActivity(entity, id, actor);
   let done = 0;
   const errors: string[] = [];
   const queue = [...items];
@@ -282,6 +285,6 @@ export async function bulkCrmActivities(_prev: BulkWriteResult, formData: FormDa
     }),
   );
   refresh(formData);
-  const summary = t("{done} از {n} کار انجام شد.", { done: done.toLocaleString(intl), n: items.length.toLocaleString(intl) });
+  const summary = t("{done} از {n} مورد انجام شد.", { done: done.toLocaleString(intl), n: items.length.toLocaleString(intl) });
   return { ok: errors.length === 0, message: errors.length ? `${summary} ${t("خطا:")} ${[...new Set(errors)].slice(0, 2).join(" · ")}` : summary, done, failed: errors.length };
 }

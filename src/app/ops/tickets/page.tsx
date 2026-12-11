@@ -5,6 +5,8 @@ import { Prisma } from "@prisma/client";
 import { ColumnFilterChips, ColumnHeader } from "@/components/crm/ColumnMenu";
 import { crmList, readTable, withTable, type TableState } from "@/lib/crm/table-query";
 import Link from "next/link";
+import { sharedWith } from "@/lib/crm/shared-with";
+import { RecordsBulkBar, TickAllCell, TickCell } from "@/components/crm/BulkRecords";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { auth } from "@/lib/auth";
@@ -74,6 +76,7 @@ export default async function OpsTicketsPage({
   return (
     <div className="container-page py-8">
       <h1 className="text-2xl font-bold text-purple-900">{t("تیکت‌ها")}</h1>
+      <RecordsBulkBar returnPath="/ops/tickets" />
       <p className="mt-1 text-sm text-secondary">{t("درخواست‌های مشتریان در CRM قدیم و سایت — لغو قرارداد، تغییر آدرس، صورتحساب، خسارت و پشتیبانی.")}</p>
       <div className="mt-5 flex flex-wrap gap-1.5">
         <FilterChip href="/ops/tickets" active={source === "crm"}>
@@ -127,7 +130,7 @@ async function CrmTickets({ sp, table }: { sp: { q?: string; state?: string; cat
 
   const search = q ? Prisma.sql`r.data::text ILIKE ${`%${q.replace(/[%_\\]/g, "\\$&")}%`}` : undefined;
   const where = {
-    ...(owner ? { ownerId: owner } : {}),
+    ...(owner ? { OR: [{ ownerId: owner }, { crmId: { in: await sharedWith(owner, "incident") } }] } : {}),
     ...(state ? { state: { in: STATE_FILTER[state].states } } : {}),
     ...(category ? { data: { path: ["_new_category_value"], equals: category } } : {}),
   };
@@ -221,6 +224,7 @@ async function TicketTable({ rows, today, showFollowUp, columns }: { rows: Ticke
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-border text-xs text-secondary">
+            <TickAllCell />
             {columns ? (
               <>
                 <ColumnHeader table="tickets" col="title" label={t("تیکت")} />
@@ -249,6 +253,7 @@ async function TicketTable({ rows, today, showFollowUp, columns }: { rows: Ticke
             const days = r.dueAt ? Math.floor((r.dueAt.getTime() - today) / DAY) : null;
             return (
               <tr key={r.crmId} className="border-b border-border last:border-0 hover:bg-tint/40">
+                <TickCell entity="incident" id={r.crmId} />
                 <td className="px-4 py-3">
                   <Link href={`/ops/tickets/${r.crmId}`} className="font-medium text-purple-900 hover:text-purple-600 hover:underline">
                     {shown(d, "title") ?? t("تیکت بدون عنوان")}

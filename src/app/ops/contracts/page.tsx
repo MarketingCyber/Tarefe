@@ -3,6 +3,8 @@ import { Prisma } from "@prisma/client";
 import { ColumnFilterChips, ColumnHeader, ColumnHeaderInline } from "@/components/crm/ColumnMenu";
 import { crmList, readTable, withTable, type TableState } from "@/lib/crm/table-query";
 import Link from "next/link";
+import { sharedWith } from "@/lib/crm/shared-with";
+import { RecordsBulkBar, TickAllCell, TickCell } from "@/components/crm/BulkRecords";
 import { redirect } from "next/navigation";
 import { FileText, MagnifyingGlass } from "@phosphor-icons/react/dist/ssr";
 import { prisma } from "@/lib/db";
@@ -121,6 +123,7 @@ export default async function OpsContractsPage({
   return (
     <div className="container-page py-8">
       <h1 className="text-2xl font-bold text-purple-900">{t("قراردادها")}</h1>
+      <RecordsBulkBar returnPath="/ops/contracts" />
       <p className="mt-1 text-sm text-secondary">{t("قراردادهای CRM قدیم و سایت در یک‌جا — مهلت‌های لغو، جستجو و پروفایل کامل هر قرارداد.")}</p>
 
       <div className="mt-5 flex flex-wrap gap-1.5">
@@ -194,7 +197,7 @@ async function Deadlines({
     deletedAt: null,
     state: 0, // open contracts only (won / lost are closed)
     dueAt: { gte: new Date(today - 30 * DAY), lt: new Date(today + 91 * DAY) },
-    ...(owner ? { ownerId: owner } : {}),
+    ...(owner ? { OR: [{ ownerId: owner }, { crmId: { in: await sharedWith(owner, "opportunity") } }] } : {}),
     ...(category ? { data: { path: ["_new_category_value"], equals: category } } : {}),
   };
   const [{ rows: listedRows, total: shownTotal }, total, overdue, week, month] = await Promise.all([
@@ -237,6 +240,7 @@ async function Deadlines({
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border text-xs text-secondary">
+              <TickAllCell />
               <ColumnHeader table="contracts" col="due" kind="date" label={t("مهلت لغو")} />
               <th className="px-4 py-3 text-start font-medium">
                 <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -256,12 +260,13 @@ async function Deadlines({
               return [
                 header && (
                   <tr key={`h-${bucket}`} className="border-b border-border bg-tint/60">
-                    <td colSpan={6} className="px-4 py-2 text-xs font-bold text-purple-900">
+                    <td colSpan={7} className="px-4 py-2 text-xs font-bold text-purple-900">
                       {t(BUCKET_LABEL[bucket])}
                     </td>
                   </tr>
                 ),
                 <tr key={r.crmId} className="border-b border-border last:border-0 hover:bg-tint/40">
+                  <TickCell entity="opportunity" id={r.crmId} />
                   <td className="whitespace-nowrap px-4 py-3">
                     <span className="text-body">{shownDate(r.data, "new_datelaqve", false, intl)}</span>{" "}
                     <Badge tone={BUCKET_TONE[bucket]}>{days < 0 ? t("{n} روز گذشته", { n: (-days).toLocaleString(intl) }) : days === 0 ? t("امروز") : t("{n} روز", { n: days.toLocaleString(intl) })}</Badge>
@@ -312,7 +317,7 @@ async function AllContracts({
   const { t, intl } = await getOpsI18n();
   const search = q ? Prisma.sql`r.data::text ILIKE ${`%${q.replace(/[%_\\]/g, "\\$&")}%`}` : undefined;
   const where = {
-    ...(owner ? { ownerId: owner } : {}),
+    ...(owner ? { OR: [{ ownerId: owner }, { crmId: { in: await sharedWith(owner, "opportunity") } }] } : {}),
     ...(state && STATE_FILTER[state] ? { state: { in: STATE_FILTER[state].states } } : {}),
     ...(category || step
       ? {
@@ -342,6 +347,7 @@ async function AllContracts({
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border text-xs text-secondary">
+              <TickAllCell />
               <th className="px-4 py-3 text-start font-medium">
                 <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
                   <ColumnHeaderInline table="contracts" col="name" label={t("قرارداد")} />
@@ -366,6 +372,7 @@ async function AllContracts({
           <tbody>
             {rows.map((r) => (
               <tr key={r.crmId} className="border-b border-border last:border-0 hover:bg-tint/40">
+                <TickCell entity="opportunity" id={r.crmId} />
                 <td className="px-4 py-3">
                   <Link href={`/ops/contracts/${r.crmId}`} className="font-medium text-purple-900 hover:text-purple-600 hover:underline">
                     {shown(r.data, "name") ?? t("قرارداد")}

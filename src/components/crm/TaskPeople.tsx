@@ -175,3 +175,50 @@ function SiteForms({ id, users, others, returnPath }: { id: string; users: Perso
     </>
   );
 }
+
+/**
+ * «اشتراک» on a lead / customer / contract / ticket (2026-12-11, owner: «as in the old Dynamics»): Dynamics' own
+ * sharing (GrantAccess), which also shares the record's calls, appointments (and a customer's tickets) by its own rules.
+ * Shows who it is shared with; × takes a share back.
+ */
+export function RecordShare({ entity, id, users, shared, ownerId, returnPath, dry }: { entity: string; id: string; users: Person[]; shared: Person[]; ownerId: string | null; returnPath: string; dry?: boolean }) {
+  const { t } = useOpsI18n();
+  const [state, share, sharing] = useActionState<WriteResult, FormData>(shareCrmActivity, null);
+  const others = users.filter((u) => u.id !== ownerId && !shared.some((s) => s.id === u.id));
+  return (
+    <div className="space-y-2">
+      <form action={share} className="flex flex-wrap items-center gap-2">
+        <input type="hidden" name="entity" value={entity} />
+        <input type="hidden" name="id" value={id} />
+        <input type="hidden" name="returnPath" value={returnPath} />
+        <select name="userId" required defaultValue="" aria-label={t("اشتراک با")} className="min-w-0 flex-1 rounded-lg border border-border-strong bg-white px-3 py-2 text-sm text-purple-900">
+          <option value="">{t("اشتراک با…")}</option>
+          {others.map((u) => (
+            <option key={u.id} value={u.id}>
+              {u.name}
+            </option>
+          ))}
+        </select>
+        <button type="submit" disabled={sharing} className="press rounded-full border border-purple-600 px-4 py-2 text-xs font-semibold text-purple-900 hover:bg-tint disabled:opacity-50">
+          {t("اشتراک")}
+        </button>
+      </form>
+      {state && (
+        <p role="status" className={`text-xs ${state.ok ? "text-success" : "text-danger"}`}>
+          {state.message}
+          {state.ok && dry ? ` ${t("(آزمایشی — ارسال نشد)")}` : ""}
+        </p>
+      )}
+      {shared.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="text-xs text-secondary">{t("به اشتراک با:")}</span>
+          <ul className="flex flex-wrap gap-1">
+            {shared.map((s) => (
+              <CrmShareChip key={s.id} person={s} entity={entity} id={id} returnPath={returnPath} />
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}

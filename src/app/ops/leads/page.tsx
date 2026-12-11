@@ -6,6 +6,8 @@ import { Prisma } from "@prisma/client";
 import { ColumnFilterChips, ColumnHeader } from "@/components/crm/ColumnMenu";
 import { crmList, readTable, withTable, type TableState } from "@/lib/crm/table-query";
 import Link from "next/link";
+import { sharedWith } from "@/lib/crm/shared-with";
+import { RecordsBulkBar, TickAllCell, TickCell } from "@/components/crm/BulkRecords";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { auth } from "@/lib/auth";
@@ -87,6 +89,7 @@ export default async function OpsLeadsPage({
   return (
     <div className="container-page py-8">
       <h1 className="text-2xl font-bold text-purple-900">{t("سرنخ‌ها")}</h1>
+      <RecordsBulkBar returnPath="/ops/leads" />
       <p className="mt-1 text-sm text-secondary">{t("سرنخ‌های CRM قدیم و فرم‌های مشاوره سایت — از کجا آمده‌اند و چند تا قرارداد شده‌اند.")}</p>
       <div className="mt-5 flex flex-wrap gap-1.5">
         <FilterChip href="/ops/leads" active={source === "crm"}>
@@ -184,7 +187,7 @@ async function CrmLeads({
 
   const search = q ? Prisma.sql`r.data::text ILIKE ${`%${q.replace(/[%_\\]/g, "\\$&")}%`}` : undefined;
   const where = {
-    ...(owner ? { ownerId: owner } : {}),
+    ...(owner ? { OR: [{ ownerId: owner }, { crmId: { in: await sharedWith(owner, "lead") } }] } : {}),
     ...(result ? { state: RESULT[result].state } : {}),
     ...(channel ? { data: { path: ["leadsourcecode@OData.Community.Display.V1.FormattedValue"], equals: channel } } : {}),
   };
@@ -382,6 +385,7 @@ async function LeadTable({ rows, columns }: { rows: { crmId: string; data: unkno
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-border text-xs text-secondary">
+            <TickAllCell />
             {columns ? (
               <>
                 <ColumnHeader table="leads" col="name" label={t("نام")} />
@@ -411,6 +415,7 @@ async function LeadTable({ rows, columns }: { rows: { crmId: string; data: unkno
             const contractId = typeof d._qualifyingopportunityid_value === "string" ? d._qualifyingopportunityid_value : null;
             return (
               <tr key={r.crmId} className="border-b border-border last:border-0 hover:bg-tint/40">
+                <TickCell entity="lead" id={r.crmId} />
                 <td className="px-4 py-3">
                   <Link href={`/ops/leads/${r.crmId}`} className="font-medium text-purple-900 hover:text-purple-600 hover:underline">
                     {shown(d, "fullname") ?? t("بدون نام")}

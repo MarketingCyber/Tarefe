@@ -7,11 +7,20 @@ import { plainText } from "@/lib/dynamics/view";
 import { AssignForm, ContactEditForm, CallResultForm, CloseLeadForm, LeadStatusForm, QualifyLeadForm, ScheduleCallForm, UploadFileForm } from "@/components/crm/customer/CrmEditForms";
 
 import { getOpsI18n } from "@/lib/ops-i18n/server";
+import { RecordShare } from "@/components/crm/TaskPeople";
 /**
  * «ویرایش در CRM قدیم»: the edits staff can make on an old-CRM lead, customer, contract or ticket from /ops —
  * lead stage / follow-up / close (leads only), assign, next call, upload a file. Hidden when writing is off or the
  * viewer isn't pipeline staff. Every change goes to Dynamics first (lib/dynamics/write.ts).
  */
+/** What Dynamics moves / shares along (its own relationship settings, read 2026-12-11). */
+const CASCADE_NOTE: Record<string, string> = {
+  contact: "مثل CRM قدیم: تماس‌ها، قرارهای ملاقات و تیکت‌های این مشتری هم با او واگذار / به اشتراک گذاشته می‌شوند؛ قراردادها و تسک‌ها نه.",
+  opportunity: "مثل CRM قدیم: تماس‌ها و قرارهای ملاقات این قرارداد هم با آن واگذار / به اشتراک گذاشته می‌شوند؛ تسک‌ها نه.",
+  incident: "مثل CRM قدیم: تماس‌ها و قرارهای ملاقات این تیکت هم با آن واگذار / به اشتراک گذاشته می‌شوند؛ تسک‌ها نه.",
+  lead: "مثل CRM قدیم: فقط خود سرنخ واگذار / به اشتراک گذاشته می‌شود.",
+};
+
 export async function CrmEditPanel({
   entity,
   id,
@@ -33,7 +42,12 @@ export async function CrmEditPanel({
   const session = await auth();
   if (mode === "off" || !session?.user?.id || !canAccessPipeline(session.user.role)) return null;
 
-  const [users, me] = await Promise.all([assignableUsers(), prisma.user.findUnique({ where: { id: session.user.id }, select: { crmUserId: true } })]);
+  const [users, me, shares] = await Promise.all([
+    assignableUsers(),
+    prisma.user.findUnique({ where: { id: session.user.id }, select: { crmUserId: true } }),
+    prisma.crmShare.findMany({ where: { entity, crmId: id.toLowerCase() }, select: { crmUserId: true } }),
+  ]);
+  const shared = shares.map((s) => users.find((u) => u.id === s.crmUserId.toLowerCase())).filter((u): u is { id: string; name: string } => !!u);
   const dry = mode === "dry";
   const common = { entity, id, returnPath, dry };
   const ownerId = typeof data._ownerid_value === "string" ? data._ownerid_value.toLowerCase() : null;
@@ -61,7 +75,11 @@ export async function CrmEditPanel({
         {openLead && (
           <LeadStatusForm {...common} stages={LEAD_STAGES} reasons={LEAD_OPEN_REASONS} stage={num(data.new_status)} reason={num(data.statuscode)} />
         )}
-        <AssignForm {...common} users={users} ownerId={ownerId} />
+        <div className="space-y-3">
+          <AssignForm {...common} users={users} ownerId={ownerId} />
+          <RecordShare entity={entity} id={id} users={users} shared={shared} ownerId={ownerId} returnPath={returnPath} dry={dry} />
+          <p className="text-[11px] text-secondary">{t(CASCADE_NOTE[entity])}</p>
+        </div>
         <ScheduleCallForm {...common} users={users} defaultOwnerId={myCrmId && users.some((u) => u.id === myCrmId) ? myCrmId : null} />
         <UploadFileForm {...common} />
         {openLead && (

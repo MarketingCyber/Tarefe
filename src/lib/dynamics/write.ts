@@ -111,6 +111,8 @@ const ENTITY_SET: Record<string, string> = { lead: "leads", contact: "contacts",
 /** Activities that can be assigned and shared too (2026-11-28: tasks assignable / shareable between operators). */
 const ACTIVITY_SET: Record<string, string> = { task: "tasks", phonecall: "phonecalls", appointment: "appointments" };
 const setOf = (entity: string) => ENTITY_SET[entity] ?? ACTIVITY_SET[entity];
+/** GrantAccess / RevokeAccess name the record by its own key: activityid for activities, <entity>id otherwise. */
+const targetKey = (entity: string) => (ACTIVITY_SET[entity] ? "activityid" : `${entity}id`);
 const allowed = (list: [number, string][], v: number) => list.some(([value]) => value === v);
 
 async function openLead(id: string) {
@@ -186,45 +188,76 @@ export async function assignRecord(entity: string, id: string, userId: string, a
   if (!user) throw new WriteRefused("این کاربر در CRM قدیم فعال نیست.");
   if (mode === "on") await writeAndReadBack(entity, id, { "ownerid@odata.bind": `/systemusers(${user.id})` });
   await log(actor.id, entity, id, mode === "on" ? "assigned" : "assigned_dry_run", `Assigned to ${user.name} by ${actor.name}`);
+  if (mode === "on" && CASCADES[entity]) cascadeSync(entity);
 }
 
 /**
- * Shares an old-CRM task / phone call / appointment with another old-CRM user — Dynamics' own sharing (GrantAccess:
+ * What Dynamics itself moves along on assign and share — read from this CRM's own relationship settings (2026-12-11,
+ * owner: «make it as old dynamics»): a customer takes its phone calls, appointments and tickets with it; a contract or a
+ * ticket its phone calls and appointments. Contracts and tasks stay with their owner; a lead takes nothing. Dynamics
+ * does the moving; the mirror catches up through a quick sync of those tables right after.
+ */
+const CASCADES: Record<string, string[]> = {
+  contact: ["phonecall", "appointment", "incident", "contact"],
+  opportunity: ["phonecall", "appointment"],
+  incident: ["phonecall", "appointment"],
+};
+function cascadeSync(entity: string) {
+  void import("@/lib/dynamics/sync").then(({ syncAll }) => syncAll(20_000, CASCADES[entity])).catch(() => {});
+}
+/** Open mirrored records that Dynamics shares along with this one (see CASCADES). */
+async function cascadedOpen(entity: string, id: string) {
+  const kinds = (CASCADES[entity] ?? []).filter((k) => k !== "contact");
+  if (!kinds.length) return [];
+  return prisma.crmRecord.findMany({
+    where: { entity: { in: kinds }, refs: { has: id.toLowerCase() }, state: 0, deletedAt: null },
+    select: { entity: true, crmId: true },
+    take: 500,
+  });
+}
+
+/**
+ * Shares an old-CRM record — lead, customer, contract, ticket (2026-12-11) or task / phone call / appointment — with another old-CRM user — Dynamics' own sharing (GrantAccess:
  * read, write, append), as operators do it there — and records it in crm_shares so the colleague sees it in the new
  * CRM's «کارهای من» / «تسک‌ها» (2026-11-28). The owner stays responsible; nothing is deleted. Unsharing: RevokeAccess.
  */
 export async function shareActivity(entity: string, id: string, userId: string, actor: { id: string; name: string }) {
   const mode = writeMode();
   if (mode === "off") throw new WriteRefused("نوشتن در CRM قدیم خاموش است.");
-  if (!ACTIVITY_SET[entity] || !GUID.test(id) || !GUID.test(userId)) throw new WriteRefused("رکورد نامعتبر است.");
+  if (!setOf(entity) || !GUID.test(id) || !GUID.test(userId)) throw new WriteRefused("رکورد نامعتبر است.");
   const user = (await assignableUsers()).find((u) => u.id === userId.toLowerCase());
   if (!user) throw new WriteRefused("این کاربر در CRM قدیم فعال نیست.");
   if (mode === "on")
     await crmWrite("POST", "GrantAccess", {
-      Target: { "@odata.type": `Microsoft.Dynamics.CRM.${entity}`, activityid: id },
+      Target: { "@odata.type": `Microsoft.Dynamics.CRM.${entity}`, [targetKey(entity)]: id },
       PrincipalAccess: {
         Principal: { "@odata.type": "Microsoft.Dynamics.CRM.systemuser", systemuserid: user.id },
         AccessMask: "ReadAccess, WriteAccess, AppendAccess",
       },
     });
-  await prisma.crmShare.upsert({
-    where: { entity_crmId_crmUserId: { entity, crmId: id.toLowerCase(), crmUserId: user.id } },
-    create: { entity, crmId: id.toLowerCase(), crmUserId: user.id, sharedById: actor.id },
-    update: {},
-  });
+  // The record itself, and what Dynamics shared along with it, so the colleague sees them in the new CRM too.
+  for (const r of [{ entity, crmId: id.toLowerCase() }, ...(await cascadedOpen(entity, id))])
+    await prisma.crmShare.upsert({
+      where: { entity_crmId_crmUserId: { entity: r.entity, crmId: r.crmId.toLowerCase(), crmUserId: user.id } },
+      create: { entity: r.entity, crmId: r.crmId.toLowerCase(), crmUserId: user.id, sharedById: actor.id },
+      update: {},
+    });
   await log(actor.id, entity, id, mode === "on" ? "shared" : "shared_dry_run", `Shared with ${user.name} by ${actor.name}`);
 }
 
 export async function unshareActivity(entity: string, id: string, userId: string, actor: { id: string; name: string }) {
   const mode = writeMode();
   if (mode === "off") throw new WriteRefused("نوشتن در CRM قدیم خاموش است.");
-  if (!ACTIVITY_SET[entity] || !GUID.test(id) || !GUID.test(userId)) throw new WriteRefused("رکورد نامعتبر است.");
+  if (!setOf(entity) || !GUID.test(id) || !GUID.test(userId)) throw new WriteRefused("رکورد نامعتبر است.");
   if (mode === "on")
     await crmWrite("POST", "RevokeAccess", {
-      Target: { "@odata.type": `Microsoft.Dynamics.CRM.${entity}`, activityid: id },
+      Target: { "@odata.type": `Microsoft.Dynamics.CRM.${entity}`, [targetKey(entity)]: id },
       Revokee: { "@odata.type": "Microsoft.Dynamics.CRM.systemuser", systemuserid: userId.toLowerCase() },
     });
-  await prisma.crmShare.deleteMany({ where: { entity, crmId: id.toLowerCase(), crmUserId: userId.toLowerCase() } });
+  const along = await cascadedOpen(entity, id);
+  await prisma.crmShare.deleteMany({
+    where: { crmUserId: userId.toLowerCase(), OR: [{ entity, crmId: id.toLowerCase() }, ...along.map((r) => ({ entity: r.entity, crmId: r.crmId.toLowerCase() }))] },
+  });
   await log(actor.id, entity, id, mode === "on" ? "unshared" : "unshared_dry_run", `Unshared from ${userId} by ${actor.name}`);
 }
 
