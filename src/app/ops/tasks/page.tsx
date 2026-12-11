@@ -5,7 +5,8 @@ import { crmList, readTable, withTable, type TableState } from "@/lib/crm/table-
 import Link from "next/link";
 import { assignableUsers, writeMode } from "@/lib/dynamics/write";
 import { TaskPeople } from "@/components/crm/TaskPeople";
-import { CloseActivityButton } from "@/components/crm/customer/CrmWriteForms";
+import { CancelActivityButton, CloseActivityButton } from "@/components/crm/customer/CrmWriteForms";
+import { BULK_FORM, BulkTaskBar, SelectAllTasks } from "@/components/crm/BulkTaskBar";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -204,6 +205,11 @@ async function CrmTasks({ userId, sp, table }: { userId: string; sp: { owner?: s
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-xs text-secondary">
+                {writes !== "off" && (
+                  <th className="w-10 px-3 py-3">
+                    <SelectAllTasks />
+                  </th>
+                )}
                 <ColumnHeader table="tasks" col="due" kind="date" label={t("موعد")} />
                 <ColumnHeader table="tasks" col="subject" label={t("کار")} />
                 <ColumnHeader table="tasks" col="about" label={t("درباره")} />
@@ -216,7 +222,12 @@ async function CrmTasks({ userId, sp, table }: { userId: string; sp: { owner?: s
                 const bucket = dueOf(r.dueAt);
                 const aboutHref = regardingHref(d);
                 return (
-                  <tr key={r.crmId} className="border-b border-border last:border-0 hover:bg-tint/40">
+                  <tr key={r.crmId} className="border-b border-border last:border-0 hover:bg-tint/40 has-[:checked]:bg-tint/70">
+                    {writes !== "off" && (
+                      <td className="px-3 py-3 align-top">
+                        <input type="checkbox" name="ids" value={`${r.entity}:${r.crmId}`} form={BULK_FORM} aria-label={t("انتخاب")} className="mt-1 size-4 accent-purple-600" />
+                      </td>
+                    )}
                     <td className="whitespace-nowrap px-4 py-3">
                       <Badge tone={DUE_TONE[bucket]}>{r.dueAt ? shownDate(d, r.entity === "appointment" ? "scheduledstart" : "scheduledend", true) : DUE_LABEL.none}</Badge>
                     </td>
@@ -226,8 +237,9 @@ async function CrmTasks({ userId, sp, table }: { userId: string; sp: { owner?: s
                         {shown(d, "subject") ?? tn(HISTORY_TYPES[r.entity]?.label)}
                       </Link>
                       {writes !== "off" && (
-                        <div className="mt-1.5">
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2">
                           <CloseActivityButton entity={r.entity} id={r.crmId} returnPath="/ops/tasks" dry={writes === "dry"} />
+                          <CancelActivityButton entity={r.entity} id={r.crmId} returnPath="/ops/tasks" dry={writes === "dry"} />
                         </div>
                       )}
                     </td>
@@ -263,6 +275,8 @@ async function CrmTasks({ userId, sp, table }: { userId: string; sp: { owner?: s
           </table>
         </div>
       )}
+
+      {writes !== "off" && rows.length > 0 && <BulkTaskBar users={people} returnPath="/ops/tasks" dry={writes === "dry"} />}
 
       {(page > 1 || hasNext) && (
         <div className="mt-4 flex items-center gap-3 text-sm">

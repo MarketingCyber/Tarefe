@@ -5,7 +5,7 @@ import { ContactEditPanel, CrmEditPanel } from "@/components/crm/customer/CrmEdi
 import { CustomerLinkForm, CustomerLinkStatus } from "@/components/crm/customer/CustomerLinkForms";
 import { writeMode } from "@/lib/dynamics/write";
 import { JumpToNote } from "@/components/crm/customer/JumpToNote";
-import { AddNoteForm, CloseActivityButton } from "@/components/crm/customer/CrmWriteForms";
+import { AddNoteForm, CancelActivityButton, CloseActivityButton } from "@/components/crm/customer/CrmWriteForms";
 import Link from "next/link";
 import { ArrowSquareOut, DownloadSimple } from "@phosphor-icons/react/dist/ssr";
 import { prisma } from "@/lib/db";
@@ -513,8 +513,9 @@ export default async function CustomerDetailPage({
                           </span>
                         </Link>
                         {writes !== "off" && (
-                          <div className="mt-2">
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
                             <CloseActivityButton entity="task" id={task.crmId} returnPath={self} dry={writes === "dry"} />
+                            <CancelActivityButton entity="task" id={task.crmId} returnPath={self} dry={writes === "dry"} />
                           </div>
                         )}
                       </li>

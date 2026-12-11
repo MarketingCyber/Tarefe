@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { writeMode } from "@/lib/dynamics/write";
-import { CloseActivityButton } from "@/components/crm/customer/CrmWriteForms";
+import { CancelActivityButton, CloseActivityButton } from "@/components/crm/customer/CrmWriteForms";
 import { prisma } from "@/lib/db";
 import { crmUserOf, crmUsers } from "@/lib/crm/crm-users";
 import { setMyCrmUser } from "@/lib/crm/crm-user-actions";
@@ -133,6 +133,7 @@ export async function MyCrmWork({ userId }: { userId: string }) {
                     <div className="flex shrink-0 flex-col items-end gap-1.5">
                       <Badge tone={due.tone}>{due.text}</Badge>
                       {writes !== "off" && <CloseActivityButton entity={r.entity} id={r.crmId} returnPath="/ops/my-work" dry={writes === "dry"} />}
+                      {writes !== "off" && <CancelActivityButton entity={r.entity} id={r.crmId} returnPath="/ops/my-work" dry={writes === "dry"} />}
                     </div>
                   </li>
                 );

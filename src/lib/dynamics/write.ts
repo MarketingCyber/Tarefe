@@ -677,3 +677,58 @@ export async function updateContact(id: string, input: Partial<Record<ContactFie
   await log(actor.id, "contact", id, mode === "on" ? "contact_updated" : "contact_updated_dry_run", `Customer data changed by ${actor.name}: ${changes.join("; ")}`.slice(0, 4000));
   return changes.length;
 }
+
+/**
+ * Cancels an open old-CRM task / phone call / appointment (operators 2026-12-11: automatic tasks they never work on are
+ * only cancelled). Dynamics' own "Canceled" status — the record stays, nothing is deleted.
+ */
+export async function cancelActivity(entity: string, id: string, actor: { id: string; name: string }) {
+  const mode = writeMode();
+  if (mode === "off") throw new WriteRefused("نوشتن در CRM قدیم خاموش است.");
+  if (!ACTIVITY_SET[entity] || !GUID.test(id)) throw new WriteRefused("رکورد نامعتبر است.");
+  const current = await prisma.crmRecord.findFirst({ where: { entity, crmId: { equals: id, mode: "insensitive" }, deletedAt: null }, select: { state: true } });
+  if (!current) throw new WriteRefused("این کار در CRM قدیم پیدا نشد.");
+  if (current.state !== 0) throw new WriteRefused("این کار قبلاً بسته شده است.");
+  // Dynamics' "Canceled" status: task 6, phone call 3, appointment 4 (statecode 2).
+  const statuscode = entity === "task" ? 6 : entity === "phonecall" ? 3 : 4;
+  if (mode === "on") await writeAndReadBack(entity, id, { statecode: 2, statuscode });
+  await log(actor.id, entity, id, mode === "on" ? "cancelled" : "cancelled_dry_run", `Cancelled in the old CRM by ${actor.name}`);
+}
+
+/** Minutes after midnight in Berlin of an ISO time. */
+function berlinMinutes(iso: string): number {
+  const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso)).split(":").map(Number);
+  return (h % 24) * 60 + m;
+}
+
+/**
+ * Moves an open task / phone call / appointment to another day (operators 2026-12-11: «we move many tasks to another
+ * day at once»). The time of day stays (Berlin); without a due date it gets 09:00. Appointments keep their length.
+ */
+export async function rescheduleActivity(entity: string, id: string, ymd: string, actor: { id: string; name: string }) {
+  const mode = writeMode();
+  if (mode === "off") throw new WriteRefused("نوشتن در CRM قدیم خاموش است.");
+  if (!ACTIVITY_SET[entity] || !GUID.test(id)) throw new WriteRefused("رکورد نامعتبر است.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) throw new WriteRefused("تاریخ معتبر نیست.");
+  const row = await prisma.crmRecord.findFirst({ where: { entity, crmId: { equals: id, mode: "insensitive" }, deletedAt: null }, select: { state: true, data: true } });
+  if (!row) throw new WriteRefused("این کار در CRM قدیم پیدا نشد.");
+  if (row.state !== 0) throw new WriteRefused("این کار قبلاً بسته شده است.");
+  const d = row.data as Record<string, unknown>;
+  const str = (k: string) => (typeof d[k] === "string" && !Number.isNaN(Date.parse(d[k] as string)) ? (d[k] as string) : null);
+  const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
+  const dueField = entity === "appointment" ? "scheduledstart" : "scheduledend";
+  const old = str(dueField);
+  const due = Date.parse(berlinMidnight(ymd)) + (old ? berlinMinutes(old) : 9 * 60) * 60_000;
+  const body: Record<string, string> = { [dueField]: iso(due) };
+  if (entity === "appointment") {
+    const start = str("scheduledstart");
+    const end = str("scheduledend");
+    body.scheduledend = iso(due + (start && end ? Math.max(0, Date.parse(end) - Date.parse(start)) : 3600_000));
+  } else {
+    // A start after the new due date would be refused: it moves along.
+    const start = str("scheduledstart");
+    if (start && Date.parse(start) > due) body.scheduledstart = iso(due);
+  }
+  if (mode === "on") await writeAndReadBack(entity, id, body);
+  await log(actor.id, entity, id, mode === "on" ? "rescheduled" : "rescheduled_dry_run", `Due «${old ?? "—"}» → «${body[dueField]}» by ${actor.name}`);
+}

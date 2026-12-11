@@ -1,8 +1,8 @@
 "use client";
 
 import { useActionState, useEffect, useRef } from "react";
-import { Check } from "@phosphor-icons/react";
-import { addCrmNote, closeCrmActivity, type WriteResult } from "@/lib/crm/crm-write-actions";
+import { Check, X } from "@phosphor-icons/react";
+import { addCrmNote, cancelCrmActivity, closeCrmActivity, type WriteResult } from "@/lib/crm/crm-write-actions";
 
 import { useOpsI18n } from "@/lib/ops-i18n/client";
 /**
@@ -28,6 +28,36 @@ export function CloseActivityButton({ entity, id, returnPath, dry }: { entity: s
       >
         <Check size={12} weight="bold" />
         {pending ? t("در حال ثبت…") : t("انجام شد")}
+      </button>
+      {state && !state.ok && <span className="text-xs text-danger">{state.message}</span>}
+    </form>
+  );
+}
+
+/** «لغو» — Dynamics' "Canceled" status for tasks nobody works on (operators 2026-12-11); asks once before it goes. */
+export function CancelActivityButton({ entity, id, returnPath, dry }: { entity: string; id: string; returnPath: string; dry?: boolean }) {
+  const { t } = useOpsI18n();
+  const [state, action, pending] = useActionState<WriteResult, FormData>(cancelCrmActivity, null);
+  if (state?.ok) return <span className="text-xs font-medium text-secondary">{dry ? t("لغو شد (آزمایشی)") : state.message}</span>;
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => {
+        if (!window.confirm(t("این کار در CRM قدیم «لغوشده» شود؟"))) e.preventDefault();
+      }}
+      className="inline-flex items-center gap-2"
+    >
+      <input type="hidden" name="entity" value={entity} />
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="returnPath" value={returnPath} />
+      <button
+        type="submit"
+        disabled={pending}
+        title={t("در CRM قدیم «لغوشده» می‌شود")}
+        className="press inline-flex items-center gap-1 rounded-full border border-border-strong px-2.5 py-1 text-xs font-medium text-secondary hover:border-danger hover:text-danger disabled:opacity-50"
+      >
+        <X size={12} weight="bold" />
+        {pending ? t("در حال ثبت…") : t("لغو")}
       </button>
       {state && !state.ok && <span className="text-xs text-danger">{state.message}</span>}
     </form>

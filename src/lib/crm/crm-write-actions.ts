@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { canAccessPipeline } from "@/lib/permissions";
 import { CrmError } from "@/lib/dynamics/client";
-import { addNote, assignRecord, closeActivity, closeLead, CONTACT_FIELDS, scheduleCall, updateContact, updateLead, uploadFile, WriteRefused } from "@/lib/dynamics/write";
+import { addNote, assignRecord, cancelActivity, closeActivity, rescheduleActivity, closeLead, CONTACT_FIELDS, scheduleCall, updateContact, updateLead, uploadFile, WriteRefused } from "@/lib/dynamics/write";
 import { getOpsI18n } from "@/lib/ops-i18n/server";
 
 /**
@@ -232,4 +232,56 @@ export async function updateCrmContact(_prev: WriteResult, formData: FormData): 
     }
     await updateContact(String(formData.get("id")), input, actor);
   });
+}
+
+/** Cancels one open old-CRM task / call / appointment (operators 2026-12-11). */
+export async function cancelCrmActivity(_prev: WriteResult, formData: FormData): Promise<WriteResult> {
+  return run(formData, "لغو شد.", (actor) => cancelActivity(String(formData.get("entity")), String(formData.get("id")), actor));
+}
+
+export type BulkWriteResult = { ok: boolean; message: string; done: number; failed: number } | null;
+const BULK_MAX = 100;
+const BULK_OPS = ["assign", "due", "done", "cancel"] as const;
+
+/**
+ * The selected tasks on /ops/tasks at once (operators 2026-12-11: «we assign 30–40 tasks to each other or move several
+ * to another day — one by one is too slow»): assign, move to a day, mark done, cancel. Three at a time against Dynamics;
+ * every task is written and logged on its own, and the result says how many went through and why the others didn't.
+ */
+export async function bulkCrmActivities(_prev: BulkWriteResult, formData: FormData): Promise<BulkWriteResult> {
+  const { t, intl } = await getOpsI18n();
+  const actor = await staffActor();
+  if (!actor) return { ok: false, message: t("دسترسی ندارید."), done: 0, failed: 0 };
+  const op = String(formData.get("op") ?? "") as (typeof BULK_OPS)[number];
+  if (!BULK_OPS.includes(op)) return { ok: false, message: t("کاری انتخاب نشده."), done: 0, failed: 0 };
+  const items = [...new Set(formData.getAll("ids").map(String))]
+    .map((v) => v.split(":"))
+    .filter((p): p is [string, string] => p.length === 2 && ["task", "phonecall", "appointment"].includes(p[0]));
+  if (!items.length) return { ok: false, message: t("هیچ کاری انتخاب نشده."), done: 0, failed: 0 };
+  if (items.length > BULK_MAX) return { ok: false, message: t("حداکثر {n} کار در یک بار.", { n: BULK_MAX.toLocaleString(intl) }), done: 0, failed: 0 };
+  const userId = String(formData.get("userId") ?? "");
+  const date = String(formData.get("date") ?? "");
+  if (op === "assign" && !userId) return { ok: false, message: t("همکار را انتخاب کنید."), done: 0, failed: 0 };
+  if (op === "due" && !date) return { ok: false, message: t("تاریخ جدید را انتخاب کنید."), done: 0, failed: 0 };
+
+  const one = (entity: string, id: string) =>
+    op === "assign" ? assignRecord(entity, id, userId, actor) : op === "due" ? rescheduleActivity(entity, id, date, actor) : op === "done" ? closeActivity(entity, id, actor) : cancelActivity(entity, id, actor);
+  let done = 0;
+  const errors: string[] = [];
+  const queue = [...items];
+  await Promise.all(
+    Array.from({ length: 3 }, async () => {
+      for (let item = queue.shift(); item; item = queue.shift()) {
+        try {
+          await one(item[0], item[1]);
+          done++;
+        } catch (error) {
+          errors.push((await failure(error)).message);
+        }
+      }
+    }),
+  );
+  refresh(formData);
+  const summary = t("{done} از {n} کار انجام شد.", { done: done.toLocaleString(intl), n: items.length.toLocaleString(intl) });
+  return { ok: errors.length === 0, message: errors.length ? `${summary} ${t("خطا:")} ${[...new Set(errors)].slice(0, 2).join(" · ")}` : summary, done, failed: errors.length };
 }
