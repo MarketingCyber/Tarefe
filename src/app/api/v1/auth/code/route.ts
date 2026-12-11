@@ -65,7 +65,7 @@ export async function POST(request: Request) {
   const locale: Locale = isLocale(body?.locale) ? body.locale : "fa";
   if (!invited(email)) return fail(403, "not_invited", "The app is in a closed test; ask Tarefe for an invitation");
 
-  const recent = await prisma.appLoginCode.count({ where: { email, createdAt: { gt: new Date(Date.now() - WINDOW_MS) } } });
+  const recent = await prisma.appLoginCode.count({ where: { email, purpose: "app", createdAt: { gt: new Date(Date.now() - WINDOW_MS) } } });
   if (recent >= MAX_CODES_PER_WINDOW) return fail(429, "too_many_codes", "Too many codes requested, wait a few minutes");
 
   const sentAnswer = ok({ sent: true, expiresInMinutes: CODE_TTL_MINUTES });

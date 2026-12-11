@@ -1,7 +1,7 @@
 import { cache } from "react";
 import type { ContractStatus, RequestStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { emailKey, isGuid, phoneKey } from "@/lib/dynamics/identity";
+import { emailKey, isGuid } from "@/lib/dynamics/identity";
 import { crmCdnUrl, crmLetterUrl } from "@/lib/document-storage";
 
 /**
@@ -60,12 +60,18 @@ const startOfToday = () => {
 
 /** The account's contact, linking it automatically when the match is unambiguous. Null when not linked. */
 export async function linkedContactId(userId: string): Promise<string | null> {
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, email: true, phone: true, crmContactId: true, crmLinkMethod: true } });
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, email: true, crmContactId: true, crmLinkMethod: true, emailVerifiedAt: true } });
   if (!user || user.role !== "CUSTOMER") return null;
-  // Linked, or set by staff (including deliberately unlinked): never re-matched automatically.
-  if (user.crmContactId || user.crmLinkMethod === "staff") return user.crmContactId;
+  // Set by staff (including deliberately unlinked): never re-matched automatically.
+  if (user.crmLinkMethod === "staff") return user.crmContactId;
+  // Security (owner, 2026-12-11): only an address the person has PROVEN is theirs (e-mail code, Google, app code)
+  // links automatically. Before, anyone could register with a customer's e-mail, or type their phone number on the
+  // profile, and see that customer's contracts and documents. Phone numbers never link automatically now (they
+  // can't be proven here); staff link those by hand on Customer 360.
+  if (!user.emailVerifiedAt) return null;
+  if (user.crmContactId && user.crmLinkMethod === "email") return user.crmContactId;
 
-  for (const [method, key] of [["email", emailKey(user.email)], ["phone", phoneKey(user.phone)]] as const) {
+  for (const [method, key] of [["email", emailKey(user.email)]] as const) {
     if (!key) continue;
     const matches = await prisma.crmRecord.findMany({ where: { entity: "contact", deletedAt: null, refs: { has: key } }, select: { crmId: true }, take: 2 });
     if (matches.length === 1) {

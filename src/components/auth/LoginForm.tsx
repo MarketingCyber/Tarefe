@@ -6,6 +6,7 @@ import { signIn } from "next-auth/react";
 import type { Locale } from "@/lib/taxonomy";
 import { track, EVENT } from "@/lib/analytics";
 import { GoogleSignInButton } from "./GoogleSignInButton";
+import { EmailCodeForm } from "./EmailCodeForm";
 
 const LABELS: Record<
   Locale,
@@ -26,6 +27,13 @@ const LABELS: Record<
     verify: string;
     back: string;
     divider: string;
+    emailTitle: string;
+    emailHint: string;
+    emailCodeError: string;
+    emailExpired: string;
+    tooManyCodes: string;
+    useCode: string;
+    usePassword: string;
   }
 > = {
   fa: {
@@ -34,7 +42,7 @@ const LABELS: Record<
     submit: "ورود",
     sending: "در حال ورود...",
     error: "ایمیل یا رمز عبور اشتباه است.",
-    googleOnlyError: "این حساب با گوگل ساخته شده و رمز عبور ندارد. از دکمه «ادامه با گوگل» استفاده کن.",
+    googleOnlyError: "این حساب رمز عبور ندارد. با گوگل یا با کد ایمیلی (پایین همین صفحه) وارد شو.",
     googleDeniedError: "ورود با گوگل برای حساب‌های کارکنان فعال نیست. با ایمیل و رمز عبور وارد شو.",
     deactivatedError: "دسترسی این حساب غیرفعال شده. با ادمین تماس بگیر.",
     rateLimitError: "تعداد تلاش‌ها زیاد بوده. یک دقیقه صبر کن و دوباره امتحان کن.",
@@ -45,6 +53,13 @@ const LABELS: Record<
     verify: "تأیید",
     back: "بازگشت",
     divider: "یا",
+    emailTitle: "تأیید دو مرحله‌ای",
+    emailHint: "یک کد ۶ رقمی به ایمیلت فرستادیم. آن را اینجا وارد کن.",
+    emailCodeError: "کد درست نیست.",
+    emailExpired: "این کد دیگر معتبر نیست. برگرد و دوباره وارد شو تا کد تازه بیاید.",
+    tooManyCodes: "تعداد کدها زیاد شد. چند دقیقه صبر کن.",
+    useCode: "رمز را فراموش کرده‌ای؟ با کد ایمیلی وارد شو",
+    usePassword: "ورود با رمز عبور",
   },
   de: {
     email: "E-Mail",
@@ -52,7 +67,7 @@ const LABELS: Record<
     submit: "Anmelden",
     sending: "Anmeldung...",
     error: "E-Mail oder Passwort ist falsch.",
-    googleOnlyError: "Dieses Konto wurde mit Google erstellt und hat kein Passwort. Nutze „Mit Google fortfahren“.",
+    googleOnlyError: "Dieses Konto hat kein Passwort. Melde dich mit Google oder mit einem E-Mail-Code (unten) an.",
     googleDeniedError: "Die Google-Anmeldung ist für Mitarbeiterkonten nicht verfügbar. Bitte mit E-Mail und Passwort anmelden.",
     deactivatedError: "Der Zugang zu diesem Konto wurde deaktiviert. Bitte wende dich an einen Admin.",
     rateLimitError: "Zu viele Versuche. Bitte warte eine Minute und versuche es erneut.",
@@ -63,6 +78,13 @@ const LABELS: Record<
     verify: "Bestätigen",
     back: "Zurück",
     divider: "oder",
+    emailTitle: "Zwei-Faktor-Verifizierung",
+    emailHint: "Wir haben dir einen 6-stelligen Code per E-Mail geschickt. Gib ihn hier ein.",
+    emailCodeError: "Der Code ist falsch.",
+    emailExpired: "Dieser Code gilt nicht mehr. Geh zurück und melde dich erneut an, um einen neuen zu bekommen.",
+    tooManyCodes: "Zu viele Codes. Bitte einige Minuten warten.",
+    useCode: "Passwort vergessen? Mit E-Mail-Code anmelden",
+    usePassword: "Mit Passwort anmelden",
   },
   ru: {
     email: "Эл. почта",
@@ -70,7 +92,7 @@ const LABELS: Record<
     submit: "Войти",
     sending: "Вход...",
     error: "Неверный email или пароль.",
-    googleOnlyError: "Этот аккаунт создан через Google и не имеет пароля. Используй кнопку «Продолжить с Google».",
+    googleOnlyError: "У этого аккаунта нет пароля. Войди через Google или по коду из письма (ниже).",
     googleDeniedError: "Вход через Google недоступен для аккаунтов сотрудников. Войди по email и паролю.",
     deactivatedError: "Доступ к этому аккаунту отключён. Свяжись с администратором.",
     rateLimitError: "Слишком много попыток. Подожди минуту и попробуй снова.",
@@ -81,6 +103,13 @@ const LABELS: Record<
     verify: "Подтвердить",
     back: "Назад",
     divider: "или",
+    emailTitle: "Двухфакторная проверка",
+    emailHint: "Мы отправили 6-значный код на вашу почту. Введите его здесь.",
+    emailCodeError: "Неверный код.",
+    emailExpired: "Код больше не действует. Вернитесь и войдите снова, чтобы получить новый.",
+    tooManyCodes: "Слишком много кодов. Подождите несколько минут.",
+    useCode: "Забыли пароль? Войти по коду из письма",
+    usePassword: "Войти с паролем",
   },
 };
 
@@ -101,8 +130,9 @@ export function LoginForm({ locale, googleEnabled = false }: { locale: Locale; g
   // MFA step: once the server tells us a TOTP code is required, we hold on
   // to the already-verified email/password so the second submit doesn't
   // force the user to retype them — only the 6-digit code is new input.
-  const [mfaPending, setMfaPending] = useState<{ email: string; password: string } | null>(null);
-  const [totpError, setTotpError] = useState(false);
+  const [mfaPending, setMfaPending] = useState<{ email: string; password: string; kind: "totp" | "email" } | null>(null);
+  const [totpError, setTotpError] = useState<false | "invalid" | "expired" | "too_many">(false);
+  const [codeMode, setCodeMode] = useState(false);
   const labels = LABELS[locale];
 
   async function attemptSignIn(email: string, password: string, totpCode?: string) {
@@ -112,15 +142,16 @@ export function LoginForm({ locale, googleEnabled = false }: { locale: Locale; g
     // field at all when there's a real code to send, so authorize()'s
     // `!totpCode` check actually sees "not provided" for a first-step
     // password-only submit instead of a corrupted-looking value.
-    const result = await signIn("credentials", { email, password, ...(totpCode ? { totpCode } : {}), redirect: false });
+    const second = mfaPending?.kind === "email" ? { emailCode: totpCode } : { totpCode };
+    const result = await signIn("credentials", { email, password, ...(totpCode ? second : {}), redirect: false });
 
-    if (result?.code === "mfa_required") {
-      setMfaPending({ email, password });
+    if (result?.code === "mfa_required" || result?.code === "email_code_sent") {
+      setMfaPending({ email, password, kind: result.code === "mfa_required" ? "totp" : "email" });
       setSubmitting(false);
       return;
     }
-    if (result?.code === "mfa_invalid") {
-      setTotpError(true);
+    if (result?.code === "mfa_invalid" || result?.code === "email_code_invalid" || result?.code === "email_code_expired" || result?.code === "too_many_codes") {
+      setTotpError(result.code === "email_code_expired" ? "expired" : result.code === "too_many_codes" ? "too_many" : "invalid");
       setSubmitting(false);
       return;
     }
@@ -196,7 +227,7 @@ export function LoginForm({ locale, googleEnabled = false }: { locale: Locale; g
       const totpCode = form.get("totpCode") as string;
       await attemptSignIn(mfaPending.email, mfaPending.password, totpCode);
     } catch {
-      setTotpError(true);
+      setTotpError("invalid");
       setSubmitting(false);
     } finally {
       clearTimeout(unstick);
@@ -207,8 +238,8 @@ export function LoginForm({ locale, googleEnabled = false }: { locale: Locale; g
     return (
       <form onSubmit={handleTotpSubmit} className="grid gap-4 rounded-2xl border border-border bg-white p-6">
         <div>
-          <h2 className="text-sm font-bold text-purple-900">{labels.totpTitle}</h2>
-          <p className="mt-1 text-xs text-secondary">{labels.totpHint}</p>
+          <h2 className="text-sm font-bold text-purple-900">{mfaPending.kind === "email" ? labels.emailTitle : labels.totpTitle}</h2>
+          <p className="mt-1 text-xs text-secondary">{mfaPending.kind === "email" ? labels.emailHint : labels.totpHint}</p>
         </div>
         <div className="grid gap-1.5">
           <label htmlFor="totpCode" className="text-xs font-semibold text-body">
@@ -228,7 +259,7 @@ export function LoginForm({ locale, googleEnabled = false }: { locale: Locale; g
         </div>
         {totpError && (
           <p role="alert" className="rounded-lg bg-danger-bg px-3 py-2 text-xs font-medium text-danger">
-            {labels.totpError}
+            {totpError === "expired" ? labels.emailExpired : totpError === "too_many" ? labels.tooManyCodes : mfaPending.kind === "email" ? labels.emailCodeError : labels.totpError}
           </p>
         )}
         {rateLimited && (
@@ -256,6 +287,21 @@ export function LoginForm({ locale, googleEnabled = false }: { locale: Locale; g
           </button>
         </div>
       </form>
+    );
+  }
+
+  const switchLink = (
+    <button type="button" onClick={() => setCodeMode((v) => !v)} className="justify-self-center text-xs font-semibold text-purple-600 hover:underline">
+      {codeMode ? labels.usePassword : labels.useCode}
+    </button>
+  );
+
+  if (codeMode) {
+    return (
+      <div className="grid gap-4">
+        <EmailCodeForm locale={locale} />
+        {switchLink}
+      </div>
     );
   }
 
@@ -329,6 +375,7 @@ export function LoginForm({ locale, googleEnabled = false }: { locale: Locale; g
         {submitting ? labels.sending : labels.submit}
       </button>
       </form>
+      {switchLink}
     </div>
   );
 }

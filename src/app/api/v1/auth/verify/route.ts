@@ -24,7 +24,7 @@ export async function POST(request: Request) {
   if (!email || !/^\d{6}$/.test(code)) return fail(400, "invalid_code", "The code has 6 digits");
 
   const record = await prisma.appLoginCode.findFirst({
-    where: { email, usedAt: null, expiresAt: { gt: new Date() } },
+    where: { email, purpose: "app", usedAt: null, expiresAt: { gt: new Date() } },
     orderBy: { createdAt: "desc" },
   });
   if (!record || record.attempts >= MAX_CODE_ATTEMPTS) return fail(400, "code_expired", "This code is no longer valid, ask for a new one");
@@ -42,10 +42,13 @@ export async function POST(request: Request) {
   const isNew = !user;
   if (!user) {
     user = await prisma.user.create({
-      data: { email, name: "", role: "CUSTOMER", locale: isLocale(body?.locale) ? body.locale : "fa", referredByCode: cleanReferralCode(body?.referralCode) },
+      data: { email, name: "", role: "CUSTOMER", locale: isLocale(body?.locale) ? body.locale : "fa", referredByCode: cleanReferralCode(body?.referralCode), emailVerifiedAt: new Date() },
     });
   } else if (user.role !== "CUSTOMER" || !user.active) {
     return fail(403, "not_allowed", "This account can't use the app");
+  } else if (!user.emailVerifiedAt) {
+    // The code just proved the address is theirs (lets the account be linked to their old-CRM record).
+    user = await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
   }
 
   const tokens = await issueSession(user.id, {

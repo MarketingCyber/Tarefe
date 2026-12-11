@@ -8,6 +8,8 @@ import { decryptSecret, verifyTotpCode } from "./mfa";
 import { rateLimit, getClientIp } from "./rate-limit";
 import { cookies } from "next/headers";
 import { REFERRAL_COOKIE, cleanReferralCode } from "./referral-code";
+import { checkEmailCode, issueEmailCode } from "./email-code";
+import { isLocale } from "./app-api";
 
 /**
  * Single source of truth for whether Google sign-in is actually usable —
@@ -52,6 +54,31 @@ class GoogleOnlyAccountError extends CredentialsSignin {
   code = "google_only";
 }
 /** Access revoked via /ops/team (see prisma/schema.prisma's User.active comment) — a real, distinct reason to reject, not a wrong-password lookalike. */
+/** Staff (or a customer whose e-mail isn't proven yet): password right, a code was just e-mailed — step two. */
+class EmailCodeSentError extends CredentialsSignin {
+  code = "email_code_sent";
+}
+class EmailCodeInvalidError extends CredentialsSignin {
+  code = "email_code_invalid";
+}
+class EmailCodeExpiredError extends CredentialsSignin {
+  code = "email_code_expired";
+}
+class TooManyCodesError extends CredentialsSignin {
+  code = "too_many_codes";
+}
+/** A staff address tried the customer e-mail-code sign-in: staff always use password + second step. */
+class StaffUsePasswordError extends CredentialsSignin {
+  code = "staff_password";
+}
+
+/**
+ * Staff sessions (owner, 2026-12-11: "two step verification always … keep their token for some moment"): staff use
+ * the CRM all working day, so one sign-in (password + second step) lasts one working day, 12 hours, then they sign in
+ * again. Customers keep the normal 30-day session.
+ */
+const STAFF_SESSION_MS = 12 * 60 * 60 * 1000;
+
 class AccountDeactivatedError extends CredentialsSignin {
   code = "deactivated";
 }
@@ -66,6 +93,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
         totpCode: { label: "TOTP", type: "text" },
+        emailCode: { label: "Email code", type: "text" },
       },
       async authorize(credentials, request) {
         // Login had no brute-force protection at all — /api/leads and
@@ -95,7 +123,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const email = credentials?.email as string | undefined;
         const password = credentials?.password as string | undefined;
         const totpCode = credentials?.totpCode as string | undefined;
+        const emailCode = credentials?.emailCode as string | undefined;
         if (!email || !password) return null;
+        // Per account too, so one address can't be tried from many addresses at once.
+        if (!rateLimit(`login-acct:${normalizeEmail(email)}`, 10).allowed) throw new RateLimitedError();
 
         const user = await findUserByEmail(email);
         if (!user) return null;
@@ -109,15 +140,76 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const valid = await bcrypt.compare(password, user.passwordHash);
         if (!valid) return null;
 
-        // MFA is staff-only (ADVISOR/ADMIN) — see prisma/schema.prisma's
-        // User.mfaEnabled comment. Password already verified above at this
-        // point, so a wrong/missing TOTP code is the only remaining gate.
+        // Second step (owner, 2026-12-11): ALWAYS for staff — the authenticator app when they set one up on
+        // /ops/security, otherwise a code e-mailed to them. Customers with a password only until their e-mail is
+        // proven once (a password alone never proves the address is theirs).
+        const staff = user.role !== "CUSTOMER";
         if (user.mfaEnabled && user.mfaSecret) {
           if (!totpCode) throw new MfaRequiredError();
           const secret = decryptSecret(user.mfaSecret);
           if (!(await verifyTotpCode(secret, totpCode))) throw new MfaInvalidError();
+        } else if (staff || !user.emailVerifiedAt) {
+          if (!emailCode) {
+            const sent = await issueEmailCode(user.email, staff ? "staff" : "web", user.locale, getClientIp(request));
+            if (sent === "too_many") throw new TooManyCodesError();
+            throw new EmailCodeSentError();
+          }
+          const checked = await checkEmailCode(user.email, staff ? "staff" : "web", emailCode);
+          if (checked === "invalid") throw new EmailCodeInvalidError();
+          if (checked === "expired") throw new EmailCodeExpiredError();
+        }
+        if (!user.emailVerifiedAt && !(user.mfaEnabled && user.mfaSecret)) {
+          await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
         }
 
+        return { id: user.id, email: user.email, name: user.name, role: user.role };
+      },
+    }),
+    // Customers on the website (owner, 2026-12-11): e-mail + 6-digit code, no password — the same as the app.
+    // Signing in this way creates the account when there is none (that is the sign-up), and proves the address.
+    Credentials({
+      id: "email-code",
+      credentials: {
+        email: { label: "Email", type: "email" },
+        code: { label: "Code", type: "text" },
+        name: { label: "Name", type: "text" },
+        locale: { label: "Locale", type: "text" },
+      },
+      async authorize(credentials, request) {
+        if (!rateLimit(`login:${getClientIp(request)}`, 60).allowed) throw new RateLimitedError();
+        const email = typeof credentials?.email === "string" ? normalizeEmail(credentials.email) : "";
+        const code = typeof credentials?.code === "string" ? credentials.code : "";
+        if (!email || !code) return null;
+        if (!rateLimit(`login-acct:${email}`, 10).allowed) throw new RateLimitedError();
+
+        const existing = await findUserByEmail(email);
+        if (existing && existing.role !== "CUSTOMER") throw new StaffUsePasswordError();
+        if (existing && !existing.active) throw new AccountDeactivatedError();
+
+        const checked = await checkEmailCode(email, "web", code);
+        if (checked === "invalid") throw new EmailCodeInvalidError();
+        if (checked === "expired") throw new EmailCodeExpiredError();
+
+        const name = typeof credentials?.name === "string" ? credentials.name.trim().slice(0, 120) : "";
+        const user = existing
+          ? existing.emailVerifiedAt
+            ? existing
+            : await prisma.user.update({
+              where: { id: existing.id },
+              // A password set before the address was proven may belong to someone else who registered with this
+              // e-mail: it goes. The owner signs in with codes (or sets a new password later).
+              data: { emailVerifiedAt: new Date(), passwordHash: null, ...(name && !existing.name ? { name } : {}) },
+            })
+          : await prisma.user.create({
+              data: {
+                email,
+                name,
+                role: "CUSTOMER",
+                locale: isLocale(credentials?.locale) ? credentials.locale : "fa",
+                emailVerifiedAt: new Date(),
+                referredByCode: cleanReferralCode((await cookies()).get(REFERRAL_COOKIE)?.value),
+              },
+            });
         return { id: user.id, email: user.email, name: user.name, role: user.role };
       },
     }),
@@ -170,6 +262,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (existing) {
         if (existing.role !== "CUSTOMER") return false;
         if (!existing.active) return false;
+        // Google has checked the address — proves it (lets the account link to the customer's old-CRM record).
+        if (!existing.emailVerifiedAt) await prisma.user.update({ where: { id: existing.id }, data: { emailVerifiedAt: new Date() } });
         user.id = existing.id;
         user.role = existing.role;
         return true;
@@ -181,6 +275,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           name: profile?.name ?? email,
           passwordHash: null,
           role: "CUSTOMER",
+          emailVerifiedAt: new Date(),
           // A customer's share link opened before signing up with Google (lib/referral.ts).
           referredByCode: cleanReferralCode((await cookies()).get(REFERRAL_COOKIE)?.value),
         },
@@ -192,6 +287,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     async jwt({ token, user }) {
       if (user) {
         token.role = user.role;
+        // Every way in now includes proof (second step for staff, e-mail code or Google for customers).
+        token.twoStep = true;
+        token.signedInAt = Date.now();
+      }
+      // Staff: a session from before two-step sign-in, or older than one working day, ends here (signed out).
+      if (token.role && token.role !== "CUSTOMER") {
+        const at = typeof token.signedInAt === "number" ? token.signedInAt : 0;
+        if (token.twoStep !== true || Date.now() - at > STAFF_SESSION_MS) return null;
       }
       return token;
     },

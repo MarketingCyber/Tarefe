@@ -69,6 +69,11 @@ model User {
   mfaSecret  String?
   mfaEnabled Boolean @default(false)
 
+  // Security (2026-12-11, owner): when this person proved they own the e-mail address (a code sent to it, Google, or
+  // the app's sign-in code). Null = never proven: such an account is NEVER linked to an old-CRM customer
+  // automatically (lib/crm/customer-link.ts), so registering with someone else's address shows nothing of theirs.
+  emailVerifiedAt DateTime?
+
   // Staff only (2026-10-31): who this staff member is in the old CRM (a Dynamics systemuser id from the mirror),
   // chosen by themselves on /ops/tasks — the default "mine" filter for old-CRM tasks and contracts.
   crmUserId String?
@@ -440,6 +445,9 @@ model Conversation {
 model AppLoginCode {
   id        String    @id @default(cuid())
   email     String
+  /// What the code is for (2026-12-11): "app" (app sign-in), "web" (customer website sign-in / sign-up),
+  /// "staff" (second step of a staff sign-in). A code only works for its own purpose.
+  purpose   String    @default("app")
   codeHash  String
   attempts  Int       @default(0)
   expiresAt DateTime

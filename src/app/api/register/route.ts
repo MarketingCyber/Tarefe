@@ -33,6 +33,10 @@ const RegisterSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  // Retired 2026-12-11 (security plan): new customers sign up with an e-mail code (/api/login-code + the "email-code"
+  // provider in lib/auth.ts), which proves the address. A password sign-up proved nothing. Kept as a stub so old
+  // cached pages get a clear answer.
+  if (process.env.ALLOW_PASSWORD_SIGNUP !== "1") return NextResponse.json({ error: "gone", use: "/api/login-code" }, { status: 410 });
   // Public, unauthenticated, writes to the DB — same shape of endpoint
   // /api/leads and /api/events already rate-limit for the same reason.
   const { allowed } = rateLimit(`register:${getClientIp(request)}`, 5);

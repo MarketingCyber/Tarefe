@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { LOCALES, type Locale } from "@/lib/taxonomy";
 import { getDictionary } from "@/lib/dictionary";
 import { SimplePageHeader } from "@/components/layout/SimplePageHeader";
-import { RegisterForm } from "@/components/auth/RegisterForm";
+import { EmailCodeForm } from "@/components/auth/EmailCodeForm";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { isGoogleAuthEnabled } from "@/lib/auth";
 
@@ -48,7 +48,7 @@ export default async function RegisterPage({ params }: { params: Promise<{ local
                 </div>
               </>
             )}
-            <RegisterForm locale={locale} />
+            <EmailCodeForm locale={locale} withName signup />
           </div>
         </Suspense>
         <p className="mt-5 text-center text-sm text-secondary">
