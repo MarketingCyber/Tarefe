@@ -717,3 +717,4 @@ then switch `APP_ENABLED` on in production (owner's OK) and publish.
 | 2026-12-11 | App bugs from owner: chat composer under Android nav bar (chat over tabs), white header over purple profile hero, overlapping profile buttons, referral conditions text; iOS build 28 rejected by Apple (ITMS-90101: old app supported iPad) → iPad support back, iOS build 29 | app commits, not yet built |
 | 2026-12-11 | Forgot password by e-mail code: /[locale]/login/reset + /api/password-reset (purpose "reset", 10+ chars, notice e-mail after a change; staff still pass the second step); login link; customer code link renamed. Commit `0cdd1a9` | deployed, checked |
 | 2026-12-12 | App with owner bug fixes: Android 29 on Play internal; iOS 30 processed by Apple (TestFlight, internal group gets it automatically). iOS 29 also accepted | done |
+| 2026-12-12 | Owner: pouryamarketing@gmail.com role ANALYST → ADMIN (direct DB update) | done |
